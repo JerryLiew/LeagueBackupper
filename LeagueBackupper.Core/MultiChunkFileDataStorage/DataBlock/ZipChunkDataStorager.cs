@@ -1,6 +1,8 @@
-﻿using System.IO.Compression;
+﻿﻿﻿﻿using System.IO.Compression;
 
 namespace LeagueBackupper.Core.DataBlock;
+
+using LeagueBackupper.Core.Diagnostics;
 
 public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
 {
@@ -22,11 +24,17 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
     {
         _zipPath = Path.Combine(_rootFolder,$"{patchVersion}.zip");
         _zipStream = File.Create(_zipPath);
+        if (PerformanceStatistics.Current is { } statistics)
+            _zipStream = statistics.Track(_zipStream, "zip.write", _zipPath);
         _zipArchive = new ZipArchive(_zipStream, ZipArchiveMode.Create);
     }
 
     public override string Write(string hash, Stream stream)
     {
+        using var timing = PerformanceStatistics.Current?.Measure("backup.zipEntryWrite");
+        PerformanceStatistics.Current?.Add("zip.entriesCreated");
+        PerformanceStatistics.Current?.Add("allocation.zipWriteBuffers");
+        PerformanceStatistics.Current?.Add("allocation.zipWriteBufferBytes", 1024 * 1024);
         byte[] buffer = new byte[1024 * 1024];
         // string hashString = Utils.GetHashString(hash);
         ZipArchiveEntry entry = _zipArchive.CreateEntry(hash, CompressionLevel.NoCompression);
@@ -42,7 +50,8 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
             entryStream.Write(buffer.AsSpan(0, readCnt));
         }
 
-        entryStream.Flush();
+        // No per-entry Flush here: ZipArchive handles buffering and flushing once at
+        // Stream disposal. Flushing on every small chunk causes excessive I/O.
         return _zipPath + $"/{hash}";
     }
 
@@ -53,6 +62,7 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
 
     public void Dispose()
     {
+        using var timing = PerformanceStatistics.Current?.Measure("backup.zipFinalize");
         _zipArchive!.Dispose();
     }
 }

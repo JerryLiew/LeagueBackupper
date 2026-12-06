@@ -4,6 +4,12 @@ namespace LeagueBackupper.CommandLine.Command;
 
 public abstract class BaseOptions
 {
+    [Option("no-stats", HelpText = "Disable performance statistics for a baseline run.")]
+    public bool NoStats { get; set; }
+
+    [Option("stats-file", HelpText = "Write detailed performance statistics to this JSON file (default: logs/stats_<operation>_<timestamp>_<pid>.json).")]
+    public string? StatsFile { get; set; }
+
     // [Option('c', Required = false, HelpText = "Specify a cfg file.")]
     // public string? ConfigFile { get; set; }
 }
@@ -33,6 +39,18 @@ public partial class BackupOptions : BaseOptions
 [Verb("extract", HelpText = "extract a league client patch.")]
 public class ExtractOptions : BaseOptions
 {
+    [Option("experimental-pack", HelpText = "Explicitly enable experimental, read-only Pack storage. Disabled by default; ordinary extraction uses ZIP.")]
+    public bool ExperimentalPack { get; set; }
+
+    [Option("pack-gap-kib", Default = 256, HelpText = "Pack merge gap limit in KiB (0-4096); experimental tuning, ZIP unaffected.")]
+    public int PackGapKiB { get; set; }
+
+    [Option("cache-gib", Default = 4, HelpText = "Batch payload cache budget in GiB (e.g. 2, 4, 8). 0 disables batch prefetch. Process memory includes additional metadata.")]
+    public int CacheGiB { get; set; }
+
+    [Option("no-read-cache", HelpText = "Disable the bounded ZIP read window cache for comparison.")]
+    public bool NoReadCache { get; set; }
+
     [Option('v', "patch-version", Required = true, HelpText = "Give a patch version to extract.")]
     public required string PatchVersion { get; set; }
 
@@ -54,6 +72,24 @@ public class ExtractOptions : BaseOptions
     // [Option('z', longName: "zip-file", Required = false,
     //     HelpText = "Specify the zip file/folder to provide data block read stream.")]
     // public required IEnumerable<string> DataBlockZipFiles { get; set; }
+}
+
+[Verb("migrate-pack", HelpText = "Copy a ZIP repository to a NEW verified Pack repository. Never modifies the source.")]
+public class MigratePackOptions : BaseOptions
+{
+    [Option("source", Required = true)]
+    public required string Source { get; set; }
+    [Option("destination", Required = true, HelpText = "New non-existing directory, separate from source.")]
+    public required string Destination { get; set; }
+}
+
+[Verb("benchmark-pack", HelpText = "Read-only, hash-verified representative ZIP/Pack policy comparison (two reverse-order rounds).")]
+public class BenchmarkPackOptions
+{
+    [Option("zip-repo", Required = true)] public required string ZipRepository { get; set; }
+    [Option("pack-repo", Required = true)] public required string PackRepository { get; set; }
+    [Option("version", Required = true)] public required string Version { get; set; }
+    [Option("reports", Required = true)] public required string Reports { get; set; }
 }
 
 public class UpdateCheckOption

@@ -7,7 +7,9 @@ using LeagueBackupper.CommandLine;
 using LeagueBackupper.CommandLine.Command;
 using LeagueBackupper.Core;
 using LeagueBackupper.Core.Extract;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.Pipeline;
+using LeagueBackupper.Core.Pack;
 using Serilog;
 
 LoggerConfiguration logger = new LoggerConfiguration()
@@ -39,12 +41,12 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, UpdateCheckOption>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
-        (UpdateCheckOption opts) => UpdateCheck(opts),
-        (RepoUpdateOption opts) => UpdateRepoVersion(opts),
+        (MigratePackOptions opts) => MigratePack(opts),
+        (BenchmarkPackOptions opts) => BenchmarkPack(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -54,8 +56,11 @@ return ret;
 [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(RepoInfo))]
 int Backup(BackupOptions options)
 {
+    using var statistics = StartStatistics("backup", options, options.GameFolder, options.RepoFolder, null, null);
     try
     {
+        if (PackRepositoryMigration.IsPack(options.RepoFolder))
+            throw new NotSupportedException("Pack v1 repositories are read-only. Backup was not started.");
         if (!Directory.Exists(options.RepoFolder))
         {
             Log.Information($"RepoFolder {options.RepoFolder} does not exist. Creating directory...");
@@ -88,9 +93,11 @@ int Backup(BackupOptions options)
             LeagueBackupper.Core.Core.SetLogger(Log.Information, Log.Warning, Log.Error);
         };
         backupPipeline.Backup();
+        statistics?.Complete();
     }
     catch (Exception e)
     {
+        statistics?.Fail(e);
         Console.WriteLine(e.Message);
         Log.Error("Backup error:{0}", e);
         return 0;
@@ -118,14 +125,39 @@ static int test()
 
 int Extract(ExtractOptions options)
 {
-    PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
-        options.RepoFolder,
-        options.OutputFolder,
-        options.ValidateOnly
-    );
-    PatchExtractPipeline pipeline = builder.Build();
+    using var statistics = StartStatistics(options.ValidateOnly ? "validate" : "extract", options,
+        null, options.RepoFolder, options.OutputFolder, options.PatchVersion);
     try
     {
+        if (options.CacheGiB < 0 || options.CacheGiB > 64)
+            throw new ArgumentOutOfRangeException(nameof(options.CacheGiB), "cache-gib must be between 0 and 64.");
+        if (options.PackGapKiB < 0 || options.PackGapKiB > 4096)
+            throw new ArgumentOutOfRangeException(nameof(options.PackGapKiB));
+        bool isPack = PackRepositoryMigration.IsPack(options.RepoFolder);
+        if (!options.ValidateOnly)
+            PackRepositoryMigration.EnsureSeparatePaths(options.RepoFolder, options.OutputFolder);
+        PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
+            options.RepoFolder,
+            options.OutputFolder,
+            options.ValidateOnly,
+            !options.NoReadCache,
+            options.CacheGiB * 1024L * 1024 * 1024,
+            options.PackGapKiB,
+            options.ExperimentalPack
+        );
+        PatchExtractPipeline pipeline = builder.Build();
+        if (statistics != null)
+        {
+            statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
+            statistics.Report.Context["storageFormat"] = isPack ? "pack-v1" : "zip";
+            statistics.Report.Context["experimentalPackEnabled"] = options.ExperimentalPack.ToString();
+            statistics.Report.Context["packMergeGapKiB"] = options.PackGapKiB.ToString();
+            statistics.Report.Context["batchReadOrder"] = isPack ? "pack-then-exact-offset" : "archive-then-central-directory-ordinal";
+            statistics.Report.Context["zipReadCache"] = isPack ? "not-used" : options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
+            statistics.Report.Context["zipReadCacheInitialWindowBytes"] = (options.CacheGiB > 0 ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize).ToString();
+            statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
+            statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
+        }
         var logPrefix = options.ValidateOnly ? "validate" : "extract";
         Log.Logger =
             logger.WriteTo.File($"logs/{logPrefix}_{options.PatchVersion}.log")
@@ -135,15 +167,81 @@ int Extract(ExtractOptions options)
         if (options.ValidateOnly)
         {
             var validator = (ExtractedDataValidator)pipeline.ExtractedPatchDataProcessor;
+            if (validator.Identical) statistics?.Complete();
+            else statistics?.Fail(new InvalidDataException("One or more reconstructed files failed validation."));
             return validator.Identical ? 0 : 1;
         }
 
+        statistics?.Complete();
         return 0;
     }
     catch (Exception e)
     {
+        statistics?.Fail(e);
         Log.Error(e.ToString());
         return 1;
+    }
+}
+
+int MigratePack(MigratePackOptions options)
+{
+    // Validate BEFORE creating diagnostics: a stats path inside source must never write there.
+    PackRepositoryMigration.EnsureSeparatePaths(options.Source, options.Destination);
+    string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"migration_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
+    PackRepositoryMigration.EnsureSeparatePaths(options.Source, report);
+    PackRepositoryMigration.EnsureSeparatePaths(options.Destination, report);
+    options.StatsFile = report;
+    using var statistics = StartStatistics("migrate-pack", options, options.Source, options.Source, options.Destination, null);
+    try
+    {
+        PackRepositoryMigration.Migrate(options.Source, options.Destination, Console.WriteLine);
+        statistics?.Complete();
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        statistics?.Fail(exception);
+        Console.Error.WriteLine(exception);
+        return 1;
+    }
+}
+
+static int BenchmarkPack(BenchmarkPackOptions options)
+{
+    try
+    {
+        PackReadBenchmark.Run(options.ZipRepository, options.PackRepository, options.Version, options.Reports);
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+static PerformanceStatistics? StartStatistics(string operation, BaseOptions options, string? source,
+    string repository, string? output, string? version)
+{
+    if (options.NoStats) return null;
+    try
+    {
+        string path = options.StatsFile ?? Path.Combine("logs",
+            $"stats_{operation}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}_{Environment.ProcessId}.json");
+        return new PerformanceStatistics(operation, path, new Dictionary<string, string?>
+        {
+            ["source"] = source == null ? null : Path.GetFullPath(source),
+            ["repository"] = Path.GetFullPath(repository),
+            ["output"] = string.IsNullOrEmpty(output) ? null : Path.GetFullPath(output),
+            ["version"] = version,
+            ["buildConfiguration"] =
+#if DEBUG
+                "Debug"
+#else
+                "Release"
+#endif
+        });
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"[statistics] Cannot start diagnostics: {exception.Message}");
+        return null;
     }
 }
 

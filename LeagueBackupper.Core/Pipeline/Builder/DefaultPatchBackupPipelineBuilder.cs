@@ -25,6 +25,8 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
 
     public override PatchBackupPipeline Build()
     {
+        if (LeagueBackupper.Core.Pack.PackRepositoryMigration.IsPack(_backupStorageFolder))
+            throw new NotSupportedException("Pack v1 repositories are read-only; backup append is not supported.");
         ClientDataProvider clientDataProvider =
             new GameFolderClientDataProvider(_gameClientFolder, new DefaultClientFileFilter());
         PatchManager patchManager = new JsonPatchManager(_patchInfoFolder);
