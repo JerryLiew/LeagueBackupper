@@ -284,7 +284,7 @@ public sealed class StatisticsReport
         "Sampling is activity-triggered at roughly 5 second intervals (max 10000 periodic samples), plus start/end; rates must use actual elapsed deltas.",
         "GC/allocation counters cover the process, including diagnostics; file statistics cover their named stage, not necessarily the entire file lifecycle.",
         "WAD parsing uses the original FileStream to preserve the LeagueToolkit API. Its bytes are not included in source.processing stream counts; its time is measured.",
-        "No per-chunk traces or hash sets are retained by diagnostics. Existing logging and I/O strategy are unchanged.",
+        "No per-chunk traces or hash sets are retained by diagnostics. Extraction now opens chunk streams lazily; entry-open time is included in processOutput, not resolveAndOpenChunks.",
         "On abrupt termination/power loss no final report is guaranteed. Failed files can have partial counters. Unclosed cached ZIP streams remain unclosed intentionally."
     ];
 }

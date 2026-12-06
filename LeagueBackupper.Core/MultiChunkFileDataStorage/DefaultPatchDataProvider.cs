@@ -41,8 +41,6 @@ public class DefaultPatchDataProvider : PatchDataProvider
                 statistics.Observe("chunks.all", chunk.Length);
             }
         }
-        List<Stream> subSteams = chunkInfos.Select(info => _chunkDataProvider.OpenRead(info.Hash)).ToList();
-        AggregatedStream mbs = new AggregatedStream(subSteams);
-        return mbs;
+        return new SequentialChunkStream(chunkInfos, _chunkDataProvider.OpenRead, multiChunkFileInfo.Length);
     }
 }

@@ -33,7 +33,7 @@ dotnet build 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\League
 4. WAD 解析器要求原始 FileStream，因此不包裹传入解析器的流；解析耗时单独统计，解析读取不计入 `source.processing`。完整文件哈希读取计入 `source.hash`。
 5. GC/分配统计包含诊断自身成本。每次 Read/Write、哈希和查重均计时会增加开销，特别是微小块；用 `--no-stats` 在独立相同输入上对照，不把仪表化运行当作最终优化基准。
 6. 不保存逐块轨迹或额外全量哈希集合；仅聚合并保留每文件数据。正常完成或捕获异常后写一次 JSON，无逐块诊断日志；强杀/断电可能没有报告。报告自身序列化/写入不计入最终样本。
-7. 既有 stream 生命周期、提前打开全部 Entry、读写缓冲、拆块和 ZIP 格式保留不变，原有资源泄漏不在本次修复。活动流计数用于观察，不会自动释放它们。
+7. 第一轮优化后，extract 使用 `SequentialChunkStream` 按需打开一个非空块，读完立即释放；不再提前打开全部 Entry。因此 Entry 打开耗时转移到 `extract.processOutput` 内，不能只比较 `resolveAndOpenChunks` 来认定提速。零长度块不打开 Entry。拆块、ZIP 格式、Provider 缓存生命周期不变。
 8. 原有备份异常返回 0 的行为也保留；诊断请看报告的 `Status` 和 `Error`，不要只看备份退出码。
 
 ## 测试与反馈建议

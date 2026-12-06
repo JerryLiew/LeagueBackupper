@@ -162,6 +162,53 @@ public class PerformanceStatisticsTests
     }
 
     [TestMethod]
+    public void LazyZipReconstructionMatchesEagerOutputWithOneActiveEntry()
+    {
+        string data = Path.Combine(_root, "zipdata");
+        Directory.CreateDirectory(data);
+        using (var archive = ZipFile.Open(Path.Combine(data, "test.zip"), ZipArchiveMode.Create))
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                using var entry = archive.CreateEntry(i.ToString(), CompressionLevel.NoCompression).Open();
+                entry.Write(Enumerable.Repeat((byte)i, i + 1).ToArray());
+            }
+        }
+        var chunks = Enumerable.Range(0, 20).Reverse()
+            .Select(i => new ChunkInfo { Hash = i.ToString(), Length = i + 1 }).ToList();
+        byte[] expected;
+        using (var provider = new ZipChunkDataProvider(Path.Combine(data, "test.zip")))
+        using (var eager = new AggregatedStream(chunks.Select(c => provider.OpenRead(c.Hash)).ToList()))
+        using (var output = new MemoryStream())
+        {
+            eager.CopyTo(output);
+            expected = output.ToArray();
+        }
+        using var session = new PerformanceStatistics("extract", Path.Combine(_root, "lazy.json"), new());
+        var lazyProvider = new ZipFilesChunkDataProvider().WithFolder(data);
+        lazyProvider.Init("test");
+        try
+        {
+            using var lazy = new SequentialChunkStream(chunks, lazyProvider.OpenRead, chunks.Sum(c => c.Length));
+            using var output = new MemoryStream();
+            lazy.CopyTo(output);
+            CollectionAssert.AreEqual(expected, output.ToArray());
+            Assert.AreEqual(1L, session.Count("zip.peakActiveEntryStreams"));
+            Assert.AreEqual(0L, session.Count("zip.activeEntryStreams"));
+        }
+        finally
+        {
+            // The existing provider cache has no working Dispose. Release only in the
+            // test so its temporary ZIP can be removed, without changing this benchmark.
+            var field = typeof(ZipFilesChunkDataProvider).GetField("_providerCache",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            foreach (var provider in ((Dictionary<string, ZipChunkDataProvider>)field.GetValue(lazyProvider)!).Values)
+                provider.Dispose();
+        }
+        session.Complete();
+    }
+
+    [TestMethod]
     public void FailedOperationStillWritesReportAndRestoresAmbientSession()
     {
         string report = Path.Combine(_root, "failed.json");
