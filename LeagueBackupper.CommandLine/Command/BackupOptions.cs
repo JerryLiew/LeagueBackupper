@@ -4,6 +4,12 @@ namespace LeagueBackupper.CommandLine.Command;
 
 public abstract class BaseOptions
 {
+    [Option("no-stats", HelpText = "Disable performance statistics for a baseline run.")]
+    public bool NoStats { get; set; }
+
+    [Option("stats-file", HelpText = "Write detailed performance statistics to this JSON file (default: logs/stats_<operation>_<timestamp>_<pid>.json).")]
+    public string? StatsFile { get; set; }
+
     // [Option('c', Required = false, HelpText = "Specify a cfg file.")]
     // public string? ConfigFile { get; set; }
 }

@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 
 namespace LeagueBackupper.Core.DataBlock;
@@ -8,6 +9,7 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
     private Dictionary<string, (DataBlockInfo, string)> _zipFilePathMap = new();
     private List<string> _zipFiles = new();
     private Dictionary<string, ZipChunkDataProvider> _providerCache = new();
+    private string? _previousArchive;
 
     public ZipFilesChunkDataProvider()
     {
@@ -54,14 +56,18 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
 
     private void Load()
     {
+        using var timing = PerformanceStatistics.Current?.Measure("extract.scanZipDirectories");
         foreach (var file in _zipFiles)
         {
-            using var zipProvider = new ZipChunkDataProvider(file);
+            using var zipProvider = new ZipChunkDataProvider(file, "zip.scan.extract");
+            PerformanceStatistics.Current?.Add("repository.zipFilesScanned");
+            PerformanceStatistics.Current?.Add("repository.zipFileBytes", new FileInfo(file).Length);
             var allDataBlockDescriptors = zipProvider.GetAllDataBlockInfo();
             foreach (var dataBlockDescriptor in allDataBlockDescriptors)
             {
                 string hashString = dataBlockDescriptor.Hash;
                 _zipFilePathMap.Add(hashString, (dataBlockDescriptor, file));
+                PerformanceStatistics.Current?.Observe("repository.entries.compressedBytes", dataBlockDescriptor.Size);
             }
         }
     }
@@ -69,16 +75,27 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
     public override Stream OpenRead(string hash)
     {
         string path = _zipFilePathMap[hash].Item2;
+        if (_previousArchive != null && _previousArchive != path)
+            PerformanceStatistics.Current?.Add("zip.requestArchiveSwitches");
+        _previousArchive = path;
         if (!_providerCache.TryGetValue(path, out var provider))
         {
             provider = new ZipChunkDataProvider(path);
             _providerCache.Add(path, provider);
+            PerformanceStatistics.Current?.Add("zip.providerCacheMisses");
         }
+        else PerformanceStatistics.Current?.Add("zip.providerCacheHits");
 
         Stream stream = provider.OpenRead(hash);
+        PerformanceStatistics.Current?.Add("zip.activeEntryStreams");
+        if (PerformanceStatistics.Current is { } statistics)
+        {
+            long active = statistics.Count("zip.activeEntryStreams");
+            statistics.Report.Counters["zip.peakActiveEntryStreams"] = Math.Max(active, statistics.Count("zip.peakActiveEntryStreams"));
+        }
         var zipReadonlyStreamWrapper = new ReadonlyZipStreamWrapper(stream, () =>
         {
-            /* provider.Dispose();*/
+            PerformanceStatistics.Current?.Add("zip.activeEntryStreams", -1);
         });
         return zipReadonlyStreamWrapper;
     }

@@ -1,0 +1,46 @@
+# 性能诊断（只统计，不改变备份格式或 I/O 策略）
+
+## 运行
+
+建议使用 Release 编译，在自己的客户端和仓库上运行原来的命令即可。统计默认开启。
+
+```powershell
+dotnet build 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\LeagueBackupper.CommandLine.csproj' -c Release
+& 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\bin\Release\net11.0\LeagueBackupper.CommandLine.exe' backup -g 'D:\Game' -r 'E:\Repository' --stats-file 'E:\Reports\backup.json'
+& 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\bin\Release\net11.0\LeagueBackupper.CommandLine.exe' extract -r 'E:\Repository' -v '你的完整版本号' -o 'D:\Extracted' --stats-file 'E:\Reports\extract.json'
+& 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\bin\Release\net11.0\LeagueBackupper.CommandLine.exe' extract -r 'E:\Repository' -v '你的完整版本号' --validate-only --stats-file 'E:\Reports\validate.json'
+```
+
+路径、版本号按实际情况替换。默认报告在**运行工作目录**的 `logs/stats_<operation>_<UTC时间>_<pid>.json`。`--no-stats` 完全关闭收集，用作开销对照。自定义报告路径重复使用会覆盖，请给每次运行独立文件名。报告可能包含本机绝对路径、错误堆栈，分享前注意隐私。
+
+## 报告内容
+
+- `Context`：操作、路径、版本、Debug/Release；另含运行时、OS、PID、CPU 核数、UTC 起止时间。
+- `Timings`：阶段调用次数、累计/最大耗时（毫秒）。包括枚举、全文件哈希、仓库 ZIP 索引扫描、WAD 解析、块哈希、查重、写 Entry、ZIP 收尾、加载清单、打开块流和输出/校验。**包含嵌套耗时，不能相加作为总时间。**
+- `Distributions`：数量、总字节、最小/最大/平均大小；分桶为 0、1–256 B、257 B–1 KiB、1–4 KiB、4–16 KiB、16–64 KiB、64–256 KiB、256 KiB–1 MiB、1–4 MiB、>4 MiB（边界详见 JSON）。新块/复用块、各来源及其新/复用分别统计。
+- `Counters`：输入/完成文件字节数、资源描述符去重、块引用与新增/复用字节数、查重次数、Entry 数、缓存命中、请求和实际 ZIP 读取切换次数、活动/峰值 Entry 流数、明确分配的 Chunk 数组与每块 1 MiB 写入缓冲区字节数。
+- `Streams`：按类别和路径聚合。记录打开/释放次数，读写调用/字节/耗时/大小分布，EOF 次数，Seek 和 Position 赋值次数、距离，非连续/向后读取次数和间隔字节数。`zip.scan.*` 为索引扫描，`zip.read` 为还原 Provider（也包含该 Provider 自身的 ZIP 目录加载），`zip.write` 包括 ZIP 头、数据、目录和收尾。
+- `Files`：每文件阶段耗时、进程分配增量、被观测的流读写量、块数量。备份的 `hash:` 和 `backup:` 分开记录。
+- `Samples`：约每 5 秒由活动触发采样，另有起止采样；记录 CPU 秒数、累计分配、托管堆、工作集、私有内存、各代 GC、被观测流累计字节、Windows 进程 I/O 增量。周期样本最多 10000 个，长时间无被观测 I/O 的阶段不保证 5 秒采样。速率需用相邻样本的字节差除以**实际时间差**。
+
+`extract.chunksPerFile` 复用分布结构，其数值单位为块数量，不是字节。仓库扫描中备份按 Entry 原始长度统计，extract 的 `repository.entries.compressedBytes` 按压缩长度统计（兼容已有 Provider 的描述符定义）。
+
+## 解释边界
+
+1. 流字节数是 API 实际返回/写入的数据量，**不是物理磁盘读写量**；FileStream 缓冲与 Windows 文件缓存均在其下层。
+2. Windows 进程 I/O 是 `GetProcessIoCounters` 的累计增量，也会包含日志等其他进程 I/O，**不能称为 HDD 实际吞吐量**。非 Windows 时为 null。
+3. Seek、偏移距离与跨 ZIP 切换只描述逻辑访问，不等于磁头动作次数。
+4. WAD 解析器要求原始 FileStream，因此不包裹传入解析器的流；解析耗时单独统计，解析读取不计入 `source.processing`。完整文件哈希读取计入 `source.hash`。
+5. GC/分配统计包含诊断自身成本。每次 Read/Write、哈希和查重均计时会增加开销，特别是微小块；用 `--no-stats` 在独立相同输入上对照，不把仪表化运行当作最终优化基准。
+6. 不保存逐块轨迹或额外全量哈希集合；仅聚合并保留每文件数据。正常完成或捕获异常后写一次 JSON，无逐块诊断日志；强杀/断电可能没有报告。报告自身序列化/写入不计入最终样本。
+7. 既有 stream 生命周期、提前打开全部 Entry、读写缓冲、拆块和 ZIP 格式保留不变，原有资源泄漏不在本次修复。活动流计数用于观察，不会自动释放它们。
+8. 原有备份异常返回 0 的行为也保留；诊断请看报告的 `Status` 和 `Error`，不要只看备份退出码。
+
+## 测试与反馈建议
+
+- 先备份到一个**新的测试仓库**，再向同一个测试仓库备份另一个版本，以分别观察首次备份和增量去重。
+- 对同一备份分别做 extract 和 validate-only。输出到新目录，不覆盖重要数据。
+- 请保留三类 JSON，同时记录源/仓库/输出各在哪块**物理磁盘**、HDD/SSD/USB、RAM 大小，以及是否刚运行过相同操作（缓存冷热）。不同分区不一定是不同物理磁盘。
+- 不要清系统缓存来制造冷读，也不要先删除原始客户端。性能测试完成后检查 validate-only 的结果。
+- 若再次出现异常 MB/s，截图保留 Windows 工具页面、计数器名称、单位和时间，用采样时间戳关联。
+- 可先算：完整文件哈希读量 / 输入字节、ZIP 读量 / 完成字节、块数 / 有效 MiB、分配字节 / 新块数；再看小块来源、ZIP 切换和阶段耗时。注意分母为 0 或失败时只作部分统计解释。

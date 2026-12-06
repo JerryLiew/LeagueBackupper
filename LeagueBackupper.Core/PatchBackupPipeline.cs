@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Common.Utils;
 using LeagueBackupper.Core.Pipeline;
 using LeagueBackupper.Core.Structure;
@@ -24,10 +25,12 @@ public class PatchBackupPipeline
 
     public void Backup()
     {
+        using var operation = PerformanceStatistics.Current?.Measure("backup.total");
         //get client information.
         Log.Info("Start backup.");
         _timeCounter.Start();
         var clientVersion = _clientDataProvider.GetClientVersion();
+        if (PerformanceStatistics.Current is { } statistics) statistics.Report.Context["version"] = clientVersion;
         ClientVersionFetched(clientVersion);
         Log.Info($"Client Version:{clientVersion}");
         bool exists = _patchManager.ContainsPatch(clientVersion);
@@ -39,24 +42,37 @@ public class PatchBackupPipeline
 
         //resolve the patchInfo
         PatchInfo patchInfo = new PatchInfo(clientVersion);
-        var clientFileInfos = _clientDataProvider.EnumerateFiles();
+        List<ClientFileInfo> clientFileInfos;
+        using (PerformanceStatistics.Current?.Measure("backup.enumerate"))
+            clientFileInfos = _clientDataProvider.EnumerateFiles();
+        PerformanceStatistics.Current?.Add("files.input", clientFileInfos.Count);
+        PerformanceStatistics.Current?.Add("files.inputBytes", clientFileInfos.Sum(info => info.Length));
+        using (PerformanceStatistics.Current?.Measure("backup.fullFileHash"))
         foreach (var info in clientFileInfos)
         {
+            using var fileStatistics = PerformanceStatistics.Current?.File("hash:" + info.Filename, info.Length);
             Log.Info($"Compute hash:{info.Filename}");
             byte[] clientFileHash = _clientDataProvider.GetClientFileHash(info.Filename);
             var hashStr = Utils.GetHashString(clientFileHash);
             patchInfo.PatchFiles.Add(new PatchFileInfo(info.Filename, info.Length, hashStr, clientVersion));
         }
 
-        _patchFileDataStorager.Init(patchInfo);
+        using (PerformanceStatistics.Current?.Measure("backup.storageInit"))
+            _patchFileDataStorager.Init(patchInfo);
+        using (PerformanceStatistics.Current?.Measure("backup.processFiles"))
         foreach (var vf in patchInfo.PatchFiles)
         {
+            using var fileStatistics = PerformanceStatistics.Current?.File("backup:" + vf.Filename, vf.Length);
             Log.Info($"Processing file:{vf.Filename} len:{vf.Length} hash:{vf.Hash}");
             using Stream fileStream = _clientDataProvider.GetClientFileStream(vf.Filename);
             _patchFileDataStorager.WritePatchFile(vf, fileStream);
+            PerformanceStatistics.Current?.Add("files.completed");
+            PerformanceStatistics.Current?.Add("files.completedBytes", vf.Length);
         }
 
-        _patchFileDataStorager.Complete();
+        using (PerformanceStatistics.Current?.Measure("backup.storageComplete"))
+            _patchFileDataStorager.Complete();
+        using var metadataStatistics = PerformanceStatistics.Current?.Measure("backup.recordMetadata");
         _patchManager.RecordPatch(patchInfo);
         Shared.RepoInfo.PatchVersions.Add(clientVersion);
         Shared.SaveRepoInfo();

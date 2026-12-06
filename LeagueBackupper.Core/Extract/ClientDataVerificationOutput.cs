@@ -1,4 +1,5 @@
 ﻿using System.Security.Cryptography;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Common.Utils;
 using LeagueBackupper.Core.Pipeline;
 using LeagueBackupper.Core.Structure;
@@ -19,11 +20,13 @@ public class ExtractedDataValidator : ExtractedPatchDataProcessor
 
     public override void ProcessPatchFileStream(PatchFileInfo patchFileInfo, Stream outputStream)
     {
+        using var timing = PerformanceStatistics.Current?.Measure("extract.validateHash");
         Log.Info($"Verifying file: {patchFileInfo.Filename}");
         byte[] computeHash = _md5.ComputeHash(outputStream);
         string hashString = Utils.GetHashString(computeHash);
         if (patchFileInfo.Hash != hashString)
         {
+            PerformanceStatistics.Current?.Add("validation.failedFiles");
             _verifyFailedResult.Add(patchFileInfo);
         }
     }

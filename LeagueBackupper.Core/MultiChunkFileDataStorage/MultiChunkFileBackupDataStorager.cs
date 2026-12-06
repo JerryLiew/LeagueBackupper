@@ -1,4 +1,5 @@
 ﻿﻿﻿﻿using System.Security.Cryptography;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Common.Utils;
 using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.MultiChunkFile;
@@ -41,6 +42,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
 
     public override void WritePatchFile(PatchFileInfo pf, Stream clientFileStream)
     {
+        PerformanceStatistics.Current?.Add(pf.Filename.EndsWith(".wad.client") ? "files.wad" : "files.other");
         // MultiDataBlockFile? exists = _patchStorageManager.GetMultiDataBlockFile(pf.Hash);
         // if (exists != null)
         // {
@@ -59,7 +61,9 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         }
         else
         {
-            var fileInfo = ProcessOtherFile(pf, clientFileStream);
+            string sourcePath = clientFileStream is FileStream sourceFile ? sourceFile.Name : pf.Filename;
+            Stream measured = PerformanceStatistics.Current?.Track(clientFileStream, "source.processing", sourcePath, true) ?? clientFileStream;
+            var fileInfo = ProcessOtherFile(pf, measured);
             _fileInfos.Add(fileInfo);
         }
     }
@@ -87,7 +91,11 @@ public class DefaultPathDataStorager : PatchFileDataStorager
 
     private MultiChunkFileInfo ProcessWadFile(PatchFileInfo vf, Stream stream)
     {
-        WadFile wadFile = new WadFile(stream as FileStream);
+        WadFile wadFile;
+        using (PerformanceStatistics.Current?.Measure("backup.wadParse"))
+            wadFile = new WadFile(stream as FileStream);
+        string sourcePath = stream is FileStream sourceFile ? sourceFile.Name : vf.Filename;
+        Stream measured = PerformanceStatistics.Current?.Track(stream, "source.processing", sourcePath, true) ?? stream;
         List<(long, long)> chunksSizeInfo = new List<(long, long)>();
 
         foreach (var chunk in wadFile.Chunks.Values)
@@ -97,8 +105,11 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             chunksSizeInfo.Add((chunkDataOffset, chunkCompressedSize));
         }
 
+        PerformanceStatistics.Current?.Add("wad.resourceDescriptors", chunksSizeInfo.Count);
+        int descriptorCount = chunksSizeInfo.Count;
         chunksSizeInfo = chunksSizeInfo.Distinct(new IEC()).ToList();
-        List<(long offset, long len)> dataBlockSegmentDef = new();
+        PerformanceStatistics.Current?.Add("wad.duplicateDescriptors", descriptorCount - chunksSizeInfo.Count);
+        List<(long offset, long len, string kind)> dataBlockSegmentDef = new();
         chunksSizeInfo.Sort((left, right) =>
         {
             //确保,当offset一样时, len小的在前面,具体原因看下面的note
@@ -142,7 +153,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
 
         if (chunksSizeInfo.Count == 0)
         {
-            dataBlockSegmentDef.Add((0, vf.Length));
+            dataBlockSegmentDef.Add((0, vf.Length, "wad.whole"));
         }
         else
         {
@@ -150,7 +161,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             var (lastOffset, lastLen) = chunksSizeInfo.Last();
             if (firstOffset != 0)
             {
-                dataBlockSegmentDef.Add((0, firstOffset));
+                dataBlockSegmentDef.Add((0, firstOffset, "wad.header"));
             }
 
             //generate data block for all chunks in this wad file.
@@ -158,7 +169,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             for (var index = 0; index < count; index++)
             {
                 var (offset, len) = chunksSizeInfo[index];
-                dataBlockSegmentDef.Add((offset, len));
+                dataBlockSegmentDef.Add((offset, len, "wad.resource"));
                 if (index < count - 1)
                 {
                     var (nextChunkOffset, nextChunkLen) = chunksSizeInfo[index + 1];
@@ -168,7 +179,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
                     var dataLenBetweenTwoChunks = nextChunkOffset - offset - len;
                     if (dataLenBetweenTwoChunks > 0)
                     {
-                        dataBlockSegmentDef.Add((offset + len, dataLenBetweenTwoChunks));
+                        dataBlockSegmentDef.Add((offset + len, dataLenBetweenTwoChunks, "wad.gap"));
                     }
                 }
             }
@@ -177,7 +188,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             var lastSegmentLen = vf.Length - lastSegmentPos;
             if (lastSegmentLen != 0)
             {
-                dataBlockSegmentDef.Add((lastSegmentPos, lastSegmentLen));
+                dataBlockSegmentDef.Add((lastSegmentPos, lastSegmentLen, "wad.tail"));
             }
         }
 
@@ -186,15 +197,17 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         // (including inter-chunk gaps). Read the whole file once in a single
         // sequential pass instead of seeking per chunk, avoiding double reads and
         // random I/O on the backing FileStream.
-        stream.Seek(0, SeekOrigin.Begin);
-        foreach (var (offset, len) in dataBlockSegmentDef)
+        measured.Seek(0, SeekOrigin.Begin);
+        foreach (var (offset, len, kind) in dataBlockSegmentDef)
         {
             int lenInt = (int)len;
             byte[] data = new byte[lenInt];
+            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
+            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", lenInt);
             int readTotal = 0;
             while (readTotal < lenInt)
             {
-                int readCnt = stream.Read(data, readTotal, lenInt - readTotal);
+                int readCnt = measured.Read(data, readTotal, lenInt - readTotal);
                 if (readCnt <= 0)
                 {
                     throw new EndOfStreamException(
@@ -204,7 +217,9 @@ public class DefaultPathDataStorager : PatchFileDataStorager
                 readTotal += readCnt;
             }
 
-            byte[] dbHash = _md5.ComputeHash(data, 0, lenInt);
+            byte[] dbHash;
+            using (PerformanceStatistics.Current?.Measure("backup.chunkHash"))
+                dbHash = _md5.ComputeHash(data, 0, lenInt);
             string hashStr = Utils.GetHashString(dbHash);
             dataBlockChunks.Add(new ChunkInfo()
             {
@@ -212,7 +227,11 @@ public class DefaultPathDataStorager : PatchFileDataStorager
                 Hash = hashStr,
                 Length = len
             });
-            if (!_chunkExistChecker.Check(hashStr))
+            bool exists;
+            using (PerformanceStatistics.Current?.Measure("backup.dedupLookup"))
+                exists = _chunkExistChecker.Check(hashStr);
+            PerformanceStatistics.Current?.Chunk(kind, len, !exists);
+            if (!exists)
             {
                 using MemoryStream dbStream = new MemoryStream(data, 0, lenInt, writable: false);
                 string url = _chunkDataStorager.Write(hashStr, dbStream);
@@ -234,7 +253,11 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         {
             Offset = 0, Hash = vf.Hash, Length = vf.Length
         };
-        if (!_chunkExistChecker.Check(dataBlockInfo.Hash))
+        bool exists;
+        using (PerformanceStatistics.Current?.Measure("backup.dedupLookup"))
+            exists = _chunkExistChecker.Check(dataBlockInfo.Hash);
+        PerformanceStatistics.Current?.Chunk("other", vf.Length, !exists);
+        if (!exists)
         {
             stream.Seek(0, SeekOrigin.Begin);
             string url = _chunkDataStorager.Write(dataBlockInfo.Hash, stream);

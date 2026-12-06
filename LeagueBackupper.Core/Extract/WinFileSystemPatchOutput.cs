@@ -1,4 +1,5 @@
 ﻿using LeagueBackupper.Core.Pipeline;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.Structure;
 
 namespace LeagueBackupper.Core.PatchOutput;
@@ -30,7 +31,9 @@ public class GameClientRebuilder : ExtractedPatchDataProcessor
             Directory.CreateDirectory(directoryName);
         }
 
-        using var fs = File.OpenWrite(fullPath);
+        using Stream fs = PerformanceStatistics.Current is { } statistics
+            ? statistics.Track(File.OpenWrite(fullPath), "output", fullPath)
+            : File.OpenWrite(fullPath);
         byte[] buffer = new byte[1024 * 1024 * 2];
         Span<byte> asSpan = buffer.AsSpan();
         int readCnt = 0;

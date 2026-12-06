@@ -7,6 +7,7 @@ using LeagueBackupper.CommandLine;
 using LeagueBackupper.CommandLine.Command;
 using LeagueBackupper.Core;
 using LeagueBackupper.Core.Extract;
+using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.Pipeline;
 using Serilog;
 
@@ -54,6 +55,7 @@ return ret;
 [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(RepoInfo))]
 int Backup(BackupOptions options)
 {
+    using var statistics = StartStatistics("backup", options, options.GameFolder, options.RepoFolder, null, null);
     try
     {
         if (!Directory.Exists(options.RepoFolder))
@@ -88,9 +90,11 @@ int Backup(BackupOptions options)
             LeagueBackupper.Core.Core.SetLogger(Log.Information, Log.Warning, Log.Error);
         };
         backupPipeline.Backup();
+        statistics?.Complete();
     }
     catch (Exception e)
     {
+        statistics?.Fail(e);
         Console.WriteLine(e.Message);
         Log.Error("Backup error:{0}", e);
         return 0;
@@ -118,14 +122,16 @@ static int test()
 
 int Extract(ExtractOptions options)
 {
-    PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
-        options.RepoFolder,
-        options.OutputFolder,
-        options.ValidateOnly
-    );
-    PatchExtractPipeline pipeline = builder.Build();
+    using var statistics = StartStatistics(options.ValidateOnly ? "validate" : "extract", options,
+        null, options.RepoFolder, options.OutputFolder, options.PatchVersion);
     try
     {
+        PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
+            options.RepoFolder,
+            options.OutputFolder,
+            options.ValidateOnly
+        );
+        PatchExtractPipeline pipeline = builder.Build();
         var logPrefix = options.ValidateOnly ? "validate" : "extract";
         Log.Logger =
             logger.WriteTo.File($"logs/{logPrefix}_{options.PatchVersion}.log")
@@ -135,15 +141,48 @@ int Extract(ExtractOptions options)
         if (options.ValidateOnly)
         {
             var validator = (ExtractedDataValidator)pipeline.ExtractedPatchDataProcessor;
+            if (validator.Identical) statistics?.Complete();
+            else statistics?.Fail(new InvalidDataException("One or more reconstructed files failed validation."));
             return validator.Identical ? 0 : 1;
         }
 
+        statistics?.Complete();
         return 0;
     }
     catch (Exception e)
     {
+        statistics?.Fail(e);
         Log.Error(e.ToString());
         return 1;
+    }
+}
+
+static PerformanceStatistics? StartStatistics(string operation, BaseOptions options, string? source,
+    string repository, string? output, string? version)
+{
+    if (options.NoStats) return null;
+    try
+    {
+        string path = options.StatsFile ?? Path.Combine("logs",
+            $"stats_{operation}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}_{Environment.ProcessId}.json");
+        return new PerformanceStatistics(operation, path, new Dictionary<string, string?>
+        {
+            ["source"] = source == null ? null : Path.GetFullPath(source),
+            ["repository"] = Path.GetFullPath(repository),
+            ["output"] = string.IsNullOrEmpty(output) ? null : Path.GetFullPath(output),
+            ["version"] = version,
+            ["buildConfiguration"] =
+#if DEBUG
+                "Debug"
+#else
+                "Release"
+#endif
+        });
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"[statistics] Cannot start diagnostics: {exception.Message}");
+        return null;
     }
 }
 
