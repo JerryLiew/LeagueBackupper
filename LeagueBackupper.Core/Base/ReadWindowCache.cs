@@ -6,16 +6,21 @@ namespace LeagueBackupper.Core;
 public sealed class ReadWindowCache
 {
     public const int DefaultWindowSize = 256 * 1024;
+    public const int DefaultInitialWindowSize = 8 * 1024;
     public const int DefaultCapacity = 8 * 1024 * 1024;
     private readonly int _maxWindows;
     private readonly LinkedList<Window> _lru = new();
     public int WindowSize { get; }
+    public int InitialWindowSize { get; }
     public int AllocatedBytes => _lru.Count * WindowSize;
 
-    public ReadWindowCache(int windowSize = DefaultWindowSize, int capacityBytes = DefaultCapacity)
+    public ReadWindowCache(int windowSize = DefaultWindowSize, int capacityBytes = DefaultCapacity,
+        int initialWindowSize = DefaultInitialWindowSize)
     {
         if (windowSize <= 0 || capacityBytes < windowSize) throw new ArgumentOutOfRangeException(nameof(capacityBytes));
+        if (initialWindowSize <= 0) throw new ArgumentOutOfRangeException(nameof(initialWindowSize));
         WindowSize = windowSize;
+        InitialWindowSize = Math.Min(initialWindowSize, windowSize);
         _maxWindows = capacityBytes / windowSize;
     }
 
@@ -69,6 +74,10 @@ public sealed class WindowedReadStream : Stream
     private long _start;
     private int _valid;
     private long _position;
+    private long _furthestWindowPosition;
+    private int _windowServed;
+    private int _fillSize;
+    private bool _forwardOnly = true;
     private bool _disposed;
 
     public WindowedReadStream(Stream inner, ReadWindowCache cache, bool leaveOpen = false)
@@ -76,9 +85,14 @@ public sealed class WindowedReadStream : Stream
         if (!inner.CanRead || !inner.CanSeek) throw new ArgumentException("A readable, seekable stream is required.", nameof(inner));
         _inner = inner; _cache = cache; _leaveOpen = leaveOpen;
         _length = inner.Length; _position = inner.Position;
+        _fillSize = cache.InitialWindowSize;
     }
 
-    internal void InvalidateWindow() { _window = null; _valid = 0; }
+    internal void InvalidateWindow()
+    {
+        _window = null; _valid = 0; _windowServed = 0;
+        _fillSize = _cache.InitialWindowSize;
+    }
     private bool Contains(long position) => _window != null && position >= _start && position - _start < _valid;
 
     public override int Read(byte[] buffer, int offset, int count)
@@ -98,33 +112,50 @@ public sealed class WindowedReadStream : Stream
             {
                 int offset = (int)(_position - _start);
                 int count = Math.Min(buffer.Length, _valid - offset);
+                if (_position < _furthestWindowPosition) _forwardOnly = false;
                 _window!.Data.AsSpan(offset, count).CopyTo(buffer);
                 _cache.Touch(_window);
                 PerformanceStatistics.Current?.Add("cache.hitReads");
                 PerformanceStatistics.Current?.Add("cache.servedBytes", count);
                 _position += count; total += count; buffer = buffer[count..];
+                _windowServed = (int)Math.Min(_valid, (long)_windowServed + count);
+                _furthestWindowPosition = Math.Max(_furthestWindowPosition, _position);
                 continue;
             }
 
             PerformanceStatistics.Current?.Add("cache.missReads");
+            // Grow only after useful forward consumption to the exact window boundary.
+            // An unrelated ZIP header must not inherit the previous large read-ahead.
+            bool sequential = _window != null && _valid > 0 && _forwardOnly &&
+                _position == _start + _valid && (long)_windowServed * 4 >= (long)_valid * 3;
+            int requestedFill = sequential
+                ? (int)Math.Min(_cache.WindowSize, (long)_fillSize * 2)
+                : _cache.InitialWindowSize;
             if (_inner.Position != _position) _inner.Seek(_position, SeekOrigin.Begin);
-            if (buffer.Length >= _cache.WindowSize)
+            if (buffer.Length >= requestedFill)
             {
                 int read = _inner.Read(buffer[..(int)Math.Min(buffer.Length, _length - _position)]);
                 PerformanceStatistics.Current?.Add("cache.bypassReads");
                 PerformanceStatistics.Current?.Add("cache.bypassBytes", read);
+                PerformanceStatistics.Current?.Observe("cache.bypassReadSizes", read);
                 _position += read;
                 return total + read;
             }
 
             _window ??= _cache.Acquire(this);
             _cache.Touch(_window);
+            _fillSize = requestedFill;
             _start = _position;
             _valid = 0;
-            int filled = _inner.Read(_window.Data.AsSpan(0, (int)Math.Min(_cache.WindowSize, _length - _position)));
+            _windowServed = 0;
+            _forwardOnly = true;
+            _furthestWindowPosition = _start;
+            int filled = _inner.Read(_window.Data.AsSpan(0, (int)Math.Min(_fillSize, _length - _position)));
             _valid = filled;
             PerformanceStatistics.Current?.Add("cache.fills");
             PerformanceStatistics.Current?.Add("cache.prefetchedBytes", filled);
+            PerformanceStatistics.Current?.Add(sequential ? "cache.sequentialFills" : "cache.randomFills");
+            PerformanceStatistics.Current?.Observe("cache.fillReadSizes", filled);
             if (filled == 0) break;
         }
         return total;

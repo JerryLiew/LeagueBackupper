@@ -135,7 +135,8 @@ int Extract(ExtractOptions options)
         PatchExtractPipeline pipeline = builder.Build();
         if (statistics != null)
         {
-            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : "windowed";
+            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : "adaptive-windowed";
+            statistics.Report.Context["zipReadCacheInitialWindowBytes"] = ReadWindowCache.DefaultInitialWindowSize.ToString();
             statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
             statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
         }
