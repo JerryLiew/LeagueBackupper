@@ -12,13 +12,19 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
     private Stream _zipStream;
     private readonly Dictionary<string, ZipArchiveEntry> _entryMap;
 
-    public ZipChunkDataProvider(string zipPath, string statisticsCategory = "zip.read")
+    public ZipChunkDataProvider(string zipPath, string statisticsCategory = "zip.read", ReadWindowCache? readCache = null)
     {
         using var timing = PerformanceStatistics.Current?.Measure("extract.zipProviderInit");
         _zipPath = zipPath;
         _zipStream = File.Open(zipPath, FileMode.Open);
+        if (readCache != null)
+        {
+            if (PerformanceStatistics.Current is { } physicalStatistics)
+                _zipStream = physicalStatistics.Track(_zipStream, "zip.file.read", zipPath);
+            _zipStream = new WindowedReadStream(_zipStream, readCache);
+        }
         if (PerformanceStatistics.Current is { } statistics)
-            _zipStream = statistics.Track(_zipStream, statisticsCategory, zipPath);
+            _zipStream = statistics.Track(_zipStream, readCache == null ? statisticsCategory : "zip.logical.read", zipPath);
         _zipArchive = new ZipArchive(_zipStream, ZipArchiveMode.Read);
         // Getting entries via ZipArchive.GetEntry() is O(N); build an O(1) lookup once.
         _entryMap = _zipArchive.Entries.ToDictionary(entry => entry.Name);

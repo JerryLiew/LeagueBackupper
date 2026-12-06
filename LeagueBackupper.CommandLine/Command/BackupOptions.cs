@@ -39,6 +39,9 @@ public partial class BackupOptions : BaseOptions
 [Verb("extract", HelpText = "extract a league client patch.")]
 public class ExtractOptions : BaseOptions
 {
+    [Option("no-read-cache", HelpText = "Disable the bounded ZIP read window cache for comparison.")]
+    public bool NoReadCache { get; set; }
+
     [Option('v', "patch-version", Required = true, HelpText = "Give a patch version to extract.")]
     public required string PatchVersion { get; set; }
 

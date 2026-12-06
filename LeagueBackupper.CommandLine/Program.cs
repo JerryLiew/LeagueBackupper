@@ -129,9 +129,16 @@ int Extract(ExtractOptions options)
         PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
             options.RepoFolder,
             options.OutputFolder,
-            options.ValidateOnly
+            options.ValidateOnly,
+            !options.NoReadCache
         );
         PatchExtractPipeline pipeline = builder.Build();
+        if (statistics != null)
+        {
+            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : "windowed";
+            statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
+            statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
+        }
         var logPrefix = options.ValidateOnly ? "validate" : "extract";
         Log.Logger =
             logger.WriteTo.File($"logs/{logPrefix}_{options.PatchVersion}.log")

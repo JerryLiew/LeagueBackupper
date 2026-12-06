@@ -10,9 +10,11 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
     private List<string> _zipFiles = new();
     private Dictionary<string, ZipChunkDataProvider> _providerCache = new();
     private string? _previousArchive;
+    private readonly ReadWindowCache? _readCache;
 
-    public ZipFilesChunkDataProvider()
+    public ZipFilesChunkDataProvider(bool useReadCache = true)
     {
+        if (useReadCache) _readCache = new ReadWindowCache();
     }
 
     public ZipFilesChunkDataProvider WithZipFiles(List<string> zipFilesName)
@@ -80,7 +82,7 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
         _previousArchive = path;
         if (!_providerCache.TryGetValue(path, out var provider))
         {
-            provider = new ZipChunkDataProvider(path);
+            provider = new ZipChunkDataProvider(path, readCache: _readCache);
             _providerCache.Add(path, provider);
             PerformanceStatistics.Current?.Add("zip.providerCacheMisses");
         }

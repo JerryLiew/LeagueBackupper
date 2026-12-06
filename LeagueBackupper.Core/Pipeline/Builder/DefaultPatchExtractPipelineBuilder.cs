@@ -15,15 +15,17 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
     private string _chunkDataFolder;
     private string _multiChunkFileInfoFolder;
     private bool _validateOnly = false;
+    private readonly bool _useReadCache;
     
 
-    public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false)
+    public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false, bool useReadCache = true)
     {
         dstFolder = dst;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
         _chunkDataFolder = Path.Combine(backupStorageFolder, "data");
         _multiChunkFileInfoFolder = Path.Combine(backupStorageFolder, "chunksinfo");
         _validateOnly = validateOnly;
+        _useReadCache = useReadCache;
     }
 
     public override PatchExtractPipeline Build()
@@ -32,7 +34,7 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager =
             new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder);
 
-        ChunkDataProvider chunkDataProvider = new ZipFilesChunkDataProvider().WithFolder(_chunkDataFolder);
+        ChunkDataProvider chunkDataProvider = new ZipFilesChunkDataProvider(_useReadCache).WithFolder(_chunkDataFolder);
         PatchDataProvider dataProvider = new DefaultPatchDataProvider(
             patchMultiChunkFileInfoManager,
             chunkDataProvider

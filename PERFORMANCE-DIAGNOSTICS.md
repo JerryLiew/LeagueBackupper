@@ -1,5 +1,17 @@
 # 性能诊断（只统计，不改变备份格式或 I/O 策略）
 
+## 第二轮优化：可寻址 ZIP 读取窗口
+
+extract/validate 默认启用 256 KiB 读取窗口，由每次操作的所有数据 ZIP Provider 共享最多 8 MiB 数据缓冲预算，LRU 回收；单线程使用。缓存内 Seek 不访问下层文件，足够大的读取绕过预读。索引扫描不使用窗口。使用 `--no-read-cache` 回退到上一轮的惰性单块读取路径，不影响统计开关。
+
+- `zip.logical.read`：ZIP API 对窗口发出的请求，可与旧版 `zip.read` 比较逻辑请求量。
+- `zip.file.read`：窗口实际下发给 FileStream 的读取，包含预读；**仍不是物理磁盘读取量**。
+- 汇总的 `ObservedStreamReadBytes` 和每文件 `StreamReadBytes` 只累计下层，不重复加上 `zip.logical.read`。
+- `cache.fills/prefetchedBytes`：窗口填充次数/字节；`cache.hitReads/servedBytes`：经窗口满足的次数/字节（包含触发填充后立即返回的那次，不能直接作为传统命中率）；`cache.missReads`：未命中窗口的处理次数。
+- `cache.bypassReads/bypassBytes`：大请求直读；`cache.inWindowSeeks`：缓存内定位；`cache.evictions`：窗口所有者切换；`cache.allocatedWindowBytes`：累计窗口数组分配，不是进程内存峰值。
+- 缓存命中率需结合 fills、底层调用数、预读字节和逻辑有效字节解释，不能把 servedBytes/prefetchedBytes 当作唯一命中率。总耗时、下层字节放大、文件 MD5 是本轮验收重点。
+- Read 计时嵌套：逻辑层耗时包含缓存和下层耗时，不可两层相加。已有 ZIP 元数据缓存占用不在 8 MiB 窗口数据预算内。预读可能放大字节量，256 KiB 只是首轮实验参数。
+
 ## 运行
 
 建议使用 Release 编译，在自己的客户端和仓库上运行原来的命令即可。统计默认开启。

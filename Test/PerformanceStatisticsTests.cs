@@ -161,8 +161,12 @@ public class PerformanceStatisticsTests
         session.Complete();
     }
 
-    [TestMethod]
-    public void LazyZipReconstructionMatchesEagerOutputWithOneActiveEntry()
+    [DataTestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void LazyZipReconstructionMatchesEagerOutputWithOneActiveEntry(bool useCache, bool compressed)
     {
         string data = Path.Combine(_root, "zipdata");
         Directory.CreateDirectory(data);
@@ -170,7 +174,7 @@ public class PerformanceStatisticsTests
         {
             for (int i = 0; i < 20; i++)
             {
-                using var entry = archive.CreateEntry(i.ToString(), CompressionLevel.NoCompression).Open();
+                using var entry = archive.CreateEntry(i.ToString(), compressed ? CompressionLevel.Optimal : CompressionLevel.NoCompression).Open();
                 entry.Write(Enumerable.Repeat((byte)i, i + 1).ToArray());
             }
         }
@@ -178,14 +182,27 @@ public class PerformanceStatisticsTests
             .Select(i => new ChunkInfo { Hash = i.ToString(), Length = i + 1 }).ToList();
         byte[] expected;
         using (var provider = new ZipChunkDataProvider(Path.Combine(data, "test.zip")))
-        using (var eager = new AggregatedStream(chunks.Select(c => provider.OpenRead(c.Hash)).ToList()))
         using (var output = new MemoryStream())
         {
-            eager.CopyTo(output);
+            if (compressed)
+            {
+                // The legacy aggregator requires seekable entry streams; use the
+                // framework's decompression path as the oracle for compressed ZIPs.
+                foreach (var chunk in chunks)
+                {
+                    using var entry = provider.OpenRead(chunk.Hash);
+                    entry.CopyTo(output);
+                }
+            }
+            else
+            {
+                using var eager = new AggregatedStream(chunks.Select(c => provider.OpenRead(c.Hash)).ToList());
+                eager.CopyTo(output);
+            }
             expected = output.ToArray();
         }
         using var session = new PerformanceStatistics("extract", Path.Combine(_root, "lazy.json"), new());
-        var lazyProvider = new ZipFilesChunkDataProvider().WithFolder(data);
+        var lazyProvider = new ZipFilesChunkDataProvider(useCache).WithFolder(data);
         lazyProvider.Init("test");
         try
         {
