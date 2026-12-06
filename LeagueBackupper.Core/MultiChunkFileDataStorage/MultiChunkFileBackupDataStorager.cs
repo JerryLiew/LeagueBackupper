@@ -1,11 +1,10 @@
-﻿using System.Security.Cryptography;
+﻿﻿﻿﻿using System.Security.Cryptography;
 using LeagueBackupper.Common.Utils;
 using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.Pipeline.MultiChunkFileDataStorage;
 using LeagueBackupper.Core.Structure;
 using LeagueToolkit.Core.Wad;
-using SubstreamSharp;
 
 namespace LeagueBackupper.Core.MultiChunkFileDataStorage;
 
@@ -183,11 +182,29 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         }
 
         List<ChunkInfo> dataBlockChunks = new List<ChunkInfo>();
-        for (int i = 0; i < dataBlockSegmentDef.Count; i++)
+        // dataBlockSegmentDef is sorted by offset and covers the file contiguously
+        // (including inter-chunk gaps). Read the whole file once in a single
+        // sequential pass instead of seeking per chunk, avoiding double reads and
+        // random I/O on the backing FileStream.
+        stream.Seek(0, SeekOrigin.Begin);
+        foreach (var (offset, len) in dataBlockSegmentDef)
         {
-            var (offset, len) = dataBlockSegmentDef[i];
-            Substream dbStream = new Substream(stream, offset, len);
-            byte[] dbHash = _md5.ComputeHash(dbStream);
+            int lenInt = (int)len;
+            byte[] data = new byte[lenInt];
+            int readTotal = 0;
+            while (readTotal < lenInt)
+            {
+                int readCnt = stream.Read(data, readTotal, lenInt - readTotal);
+                if (readCnt <= 0)
+                {
+                    throw new EndOfStreamException(
+                        $"Unexpected end of stream while reading chunk at offset {offset}, length {len}.");
+                }
+
+                readTotal += readCnt;
+            }
+
+            byte[] dbHash = _md5.ComputeHash(data, 0, lenInt);
             string hashStr = Utils.GetHashString(dbHash);
             dataBlockChunks.Add(new ChunkInfo()
             {
@@ -197,7 +214,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             });
             if (!_chunkExistChecker.Check(hashStr))
             {
-                dbStream.Seek(0, SeekOrigin.Begin);
+                using MemoryStream dbStream = new MemoryStream(data, 0, lenInt, writable: false);
                 string url = _chunkDataStorager.Write(hashStr, dbStream);
                 _chunkExistChecker.Add(new ChunkInfoCacheData() { ChunkHash = hashStr, Url = url });
             }

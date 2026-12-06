@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+﻿﻿﻿﻿using System.IO.Compression;
 using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 
 namespace LeagueBackupper.Core.DataBlock;
@@ -8,12 +8,15 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
     private readonly ZipArchive _zipArchive;
     private string _zipPath;
     private Stream _zipStream;
+    private readonly Dictionary<string, ZipArchiveEntry> _entryMap;
 
     public ZipChunkDataProvider(string zipPath)
     {
         _zipPath = zipPath;
         _zipStream = File.Open(zipPath, FileMode.Open);
         _zipArchive = new ZipArchive(_zipStream, ZipArchiveMode.Read);
+        // Getting entries via ZipArchive.GetEntry() is O(N); build an O(1) lookup once.
+        _entryMap = _zipArchive.Entries.ToDictionary(entry => entry.Name);
     }
 
     public void Dispose()
@@ -25,7 +28,7 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
     public override  Stream OpenRead(string hash)
     {
         // string hashString = Utils.GetHashString(hash);
-        ZipArchiveEntry zipArchiveEntry = _zipArchive.GetEntry(hash)!;
+        ZipArchiveEntry zipArchiveEntry = _entryMap[hash];
         Stream stream = zipArchiveEntry.Open();
         return stream;
     }
@@ -33,8 +36,7 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
 
     public override bool TryGetDataBlockInfo(string hash, out DataBlockInfo? dataBlockInfo)
     {
-        var entry = _zipArchive.GetEntry(hash);
-        if (entry == null)
+        if (!_entryMap.TryGetValue(hash, out var entry))
         {
             dataBlockInfo = null;
             return false;
@@ -47,14 +49,8 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
 
     public override List<DataBlockInfo> GetAllDataBlockInfo()
     {
-        List<DataBlockInfo> result = new List<DataBlockInfo>();
-        var zipArchiveEntries = _zipArchive.Entries;
-        foreach (var entry in zipArchiveEntries)
-        {
-            // byte[] hash = Utils.GetBytesFromHashString(entry.Name);
-            result.Add(new DataBlockInfo(entry.Name, entry.CompressedLength));
-        }
-
-        return result;
+        return _entryMap.Values
+            .Select(entry => new DataBlockInfo(entry.Name, entry.CompressedLength))
+            .ToList();
     }
 }

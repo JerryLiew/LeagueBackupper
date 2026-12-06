@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+﻿﻿﻿﻿using System.IO.Compression;
 
 namespace LeagueBackupper.Core.DataBlock;
 
@@ -42,7 +42,8 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
             entryStream.Write(buffer.AsSpan(0, readCnt));
         }
 
-        entryStream.Flush();
+        // No per-entry Flush here: ZipArchive handles buffering and flushing once at
+        // Stream disposal. Flushing on every small chunk causes excessive I/O.
         return _zipPath + $"/{hash}";
     }
 

@@ -1,13 +1,18 @@
-﻿namespace LeagueBackupper.Core;
+namespace LeagueBackupper.Core;
 
 public class AggregatedStream : Stream
 {
-    
     private readonly List<Stream> _subStreams;
+    private readonly long _totalLength;
+    private int _curIndex;
+    private long _curChunkStart; // absolute start offset of _subStreams[_curIndex]
 
     public AggregatedStream(List<Stream> subStreams)
     {
         _subStreams = subStreams;
+        _totalLength = subStreams.Sum(s => s.Length);
+        _curIndex = 0;
+        _curChunkStart = 0;
     }
 
     public override void Flush()
@@ -17,48 +22,48 @@ public class AggregatedStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
-        int totalReadCnt = 0;
-        while (true)
+        if (count == 0)
         {
-            // Calculate which sub stream to read data from
-            long sumStreamLen = 0;
-            Stream? curSubStream = null;
-            foreach (var subSteam in _subStreams)
-            {
-                sumStreamLen += subSteam.Length;
-                if (sumStreamLen > Position)
-                {
-                    curSubStream = subSteam;
-                    break;
-                }
-            }
-
-            if (curSubStream == null)
-            {
-                return totalReadCnt;
-            }
-
-            int startPosInCurSubStream = (int)(curSubStream.Length - (sumStreamLen - Position));
-            int readCnt = 0;
-            // curSubStream.Seek(startPosInCurSubStream, SeekOrigin.Begin);
-            while ((readCnt = curSubStream.Read(buffer, offset, count)) > 0)
-            {
-                Position += readCnt;
-                totalReadCnt += readCnt;
-                offset += readCnt;
-                count -= readCnt;
-                if (count == 0)
-                {
-                    //读取满了
-                    return totalReadCnt;
-                }
-                else
-                {
-                    //还未读取满
-                    break;
-                }
-            }
+            return 0;
         }
+
+        int totalReadCnt = 0;
+        while (count > 0 && _curIndex < _subStreams.Count)
+        {
+            Stream curSubStream = _subStreams[_curIndex];
+
+            // Advance the cursor past fully-consumed chunks. In the sequential-read hot
+            // path this is at most a single-step forward move, avoiding the O(chunks) scan.
+            if (Position >= _curChunkStart + curSubStream.Length)
+            {
+                _curChunkStart += curSubStream.Length;
+                _curIndex++;
+                continue;
+            }
+
+            int posInCurSubStream = (int)(Position - _curChunkStart);
+            if (curSubStream.Position != posInCurSubStream)
+            {
+                curSubStream.Seek(posInCurSubStream, SeekOrigin.Begin);
+            }
+
+            int readCnt = curSubStream.Read(buffer, offset, count);
+            if (readCnt <= 0)
+            {
+                // End of current chunk; move to the next one.
+                Position = _curChunkStart + curSubStream.Length;
+                _curChunkStart += curSubStream.Length;
+                _curIndex++;
+                continue;
+            }
+
+            Position += readCnt;
+            totalReadCnt += readCnt;
+            offset += readCnt;
+            count -= readCnt;
+        }
+
+        return totalReadCnt;
     }
 
     public override long Seek(long offset, SeekOrigin origin)
@@ -69,6 +74,8 @@ public class AggregatedStream : Stream
         }
 
         Position = offset;
+        _curIndex = 0;
+        _curChunkStart = 0;
         return Position;
     }
 
@@ -94,6 +101,6 @@ public class AggregatedStream : Stream
     public override bool CanRead => true;
     public override bool CanSeek => true;
     public override bool CanWrite => false;
-    public override long Length => _subStreams.Sum(stream => stream.Length);
+    public override long Length => _totalLength;
     public override long Position { get; set; } = 0;
 }
