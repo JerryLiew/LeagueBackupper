@@ -16,9 +16,11 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
     private string _multiChunkFileInfoFolder;
     private bool _validateOnly = false;
     private readonly bool _useReadCache;
+    private readonly long _batchCacheBytes;
     
 
-    public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false, bool useReadCache = true)
+    public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false, bool useReadCache = true,
+        long batchCacheBytes = 4L * 1024 * 1024 * 1024)
     {
         dstFolder = dst;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
@@ -26,6 +28,8 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         _multiChunkFileInfoFolder = Path.Combine(backupStorageFolder, "chunksinfo");
         _validateOnly = validateOnly;
         _useReadCache = useReadCache;
+        if (batchCacheBytes < 0) throw new ArgumentOutOfRangeException(nameof(batchCacheBytes));
+        _batchCacheBytes = batchCacheBytes;
     }
 
     public override PatchExtractPipeline Build()
@@ -34,7 +38,10 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager =
             new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder);
 
-        ChunkDataProvider chunkDataProvider = new ZipFilesChunkDataProvider(_useReadCache).WithFolder(_chunkDataFolder);
+        var zipProvider = new ZipFilesChunkDataProvider(_useReadCache, _batchCacheBytes > 0).WithFolder(_chunkDataFolder);
+        ChunkDataProvider chunkDataProvider = _batchCacheBytes > 0
+            ? new BatchChunkDataProvider(zipProvider, _batchCacheBytes, zipProvider.GetReadOrder)
+            : zipProvider;
         PatchDataProvider dataProvider = new DefaultPatchDataProvider(
             patchMultiChunkFileInfoManager,
             chunkDataProvider

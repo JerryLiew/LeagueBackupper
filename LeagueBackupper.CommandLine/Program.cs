@@ -126,17 +126,22 @@ int Extract(ExtractOptions options)
         null, options.RepoFolder, options.OutputFolder, options.PatchVersion);
     try
     {
+        if (options.CacheGiB < 0 || options.CacheGiB > 64)
+            throw new ArgumentOutOfRangeException(nameof(options.CacheGiB), "cache-gib must be between 0 and 64.");
         PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
             options.RepoFolder,
             options.OutputFolder,
             options.ValidateOnly,
-            !options.NoReadCache
+            !options.NoReadCache,
+            options.CacheGiB * 1024L * 1024 * 1024
         );
         PatchExtractPipeline pipeline = builder.Build();
         if (statistics != null)
         {
-            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : "adaptive-windowed";
-            statistics.Report.Context["zipReadCacheInitialWindowBytes"] = ReadWindowCache.DefaultInitialWindowSize.ToString();
+            statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
+            statistics.Report.Context["batchReadOrder"] = "archive-then-central-directory-ordinal";
+            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
+            statistics.Report.Context["zipReadCacheInitialWindowBytes"] = (options.CacheGiB > 0 ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize).ToString();
             statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
             statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
         }

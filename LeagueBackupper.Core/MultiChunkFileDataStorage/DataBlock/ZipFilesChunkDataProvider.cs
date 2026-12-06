@@ -11,10 +11,12 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
     private Dictionary<string, ZipChunkDataProvider> _providerCache = new();
     private string? _previousArchive;
     private readonly ReadWindowCache? _readCache;
+    private readonly Dictionary<string, long> _entryOrder = new();
 
-    public ZipFilesChunkDataProvider(bool useReadCache = true)
+    public ZipFilesChunkDataProvider(bool useReadCache = true, bool sourceOrdered = false)
     {
-        if (useReadCache) _readCache = new ReadWindowCache();
+        if (useReadCache) _readCache = new ReadWindowCache(initialWindowSize:
+            sourceOrdered ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize);
     }
 
     public ZipFilesChunkDataProvider WithZipFiles(List<string> zipFilesName)
@@ -65,10 +67,12 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
             PerformanceStatistics.Current?.Add("repository.zipFilesScanned");
             PerformanceStatistics.Current?.Add("repository.zipFileBytes", new FileInfo(file).Length);
             var allDataBlockDescriptors = zipProvider.GetAllDataBlockInfo();
+            long ordinal = 0;
             foreach (var dataBlockDescriptor in allDataBlockDescriptors)
             {
                 string hashString = dataBlockDescriptor.Hash;
                 _zipFilePathMap.Add(hashString, (dataBlockDescriptor, file));
+                _entryOrder.Add(hashString, ordinal++);
                 PerformanceStatistics.Current?.Observe("repository.entries.compressedBytes", dataBlockDescriptor.Size);
             }
         }
@@ -115,7 +119,11 @@ public class ZipFilesChunkDataProvider : ChunkDataProvider
         return _zipFilePathMap.Values.Select((tuple, i) => tuple.Item1).ToList();
     }
 
-    public void Dispose()
+    public (string Archive, long Order) GetReadOrder(string hash) => (_zipFilePathMap[hash].Item2, _entryOrder[hash]);
+
+    public override void Dispose()
     {
+        foreach (var provider in _providerCache.Values) provider.Dispose();
+        _providerCache.Clear();
     }
 }

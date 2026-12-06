@@ -1,5 +1,6 @@
 ﻿using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.Diagnostics;
+using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 using LeagueBackupper.Core.Structure;
 
@@ -26,6 +27,8 @@ public class DefaultPatchDataProvider : PatchDataProvider
         IEnumerable<MultiChunkFileInfo> multiChunkFileInfos = temp.DistinctBy(info => info.FileHash);
         _multiChunkFileInfos = multiChunkFileInfos.ToDictionary(info => info.FileHash, info => info);
         _chunkDataProvider.Init(patchInfo.PatchVersion);
+        if (_chunkDataProvider is BatchChunkDataProvider batch)
+            batch.Configure(patchInfo.PatchFiles.SelectMany(file => _multiChunkFileInfos[file.Hash].Chunks).ToList());
     }
 
     public override Stream ResolvePatchFileStream(PatchFileInfo pf)
@@ -43,4 +46,6 @@ public class DefaultPatchDataProvider : PatchDataProvider
         }
         return new SequentialChunkStream(chunkInfos, _chunkDataProvider.OpenRead, multiChunkFileInfo.Length);
     }
+
+    public override void Dispose() => _chunkDataProvider.Dispose();
 }

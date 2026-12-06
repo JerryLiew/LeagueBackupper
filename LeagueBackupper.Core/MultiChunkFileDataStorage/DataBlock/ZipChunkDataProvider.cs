@@ -32,10 +32,10 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
         PerformanceStatistics.Current?.Add("zip.directoryEntriesLoaded", _entryMap.Count);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
-        _zipStream.Dispose();
         _zipArchive.Dispose();
+        _zipStream.Dispose();
     }
 
     public override  Stream OpenRead(string hash)

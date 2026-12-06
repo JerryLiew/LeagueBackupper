@@ -24,6 +24,7 @@ public class PatchExtractPipeline : IPatchExtractPipeline
     public void Extract(string clientVersion)
     {
         using var operation = PerformanceStatistics.Current?.Measure("extract.total");
+        using var providerLifetime = PatchDataProvider;
         Log.Info($"Start extract. version:{clientVersion}");
         _timeCounter.Start();
         var containsVersion = PatchManager.ContainsPatch(clientVersion);

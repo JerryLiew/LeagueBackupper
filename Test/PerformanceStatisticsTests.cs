@@ -162,11 +162,15 @@ public class PerformanceStatisticsTests
     }
 
     [DataTestMethod]
-    [DataRow(false, false)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(true, true)]
-    public void LazyZipReconstructionMatchesEagerOutputWithOneActiveEntry(bool useCache, bool compressed)
+    [DataRow(false, false, false)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, true, false)]
+    [DataRow(false, false, true)]
+    [DataRow(true, false, true)]
+    [DataRow(false, true, true)]
+    [DataRow(true, true, true)]
+    public void LazyZipReconstructionMatchesEagerOutputWithOneActiveEntry(bool useCache, bool compressed, bool useBatch)
     {
         string data = Path.Combine(_root, "zipdata");
         Directory.CreateDirectory(data);
@@ -202,11 +206,14 @@ public class PerformanceStatisticsTests
             expected = output.ToArray();
         }
         using var session = new PerformanceStatistics("extract", Path.Combine(_root, "lazy.json"), new());
-        var lazyProvider = new ZipFilesChunkDataProvider(useCache).WithFolder(data);
+        var lazyProvider = new ZipFilesChunkDataProvider(useCache, useBatch).WithFolder(data);
         lazyProvider.Init("test");
+        using var batch = useBatch ? new BatchChunkDataProvider(lazyProvider, 70, lazyProvider.GetReadOrder) : null;
+        batch?.Configure(chunks);
         try
         {
-            using var lazy = new SequentialChunkStream(chunks, lazyProvider.OpenRead, chunks.Sum(c => c.Length));
+            using var lazy = new SequentialChunkStream(chunks,
+                hash => batch != null ? batch.OpenRead(hash) : lazyProvider.OpenRead(hash), chunks.Sum(c => c.Length));
             using var output = new MemoryStream();
             lazy.CopyTo(output);
             CollectionAssert.AreEqual(expected, output.ToArray());
@@ -215,12 +222,7 @@ public class PerformanceStatisticsTests
         }
         finally
         {
-            // The existing provider cache has no working Dispose. Release only in the
-            // test so its temporary ZIP can be removed, without changing this benchmark.
-            var field = typeof(ZipFilesChunkDataProvider).GetField("_providerCache",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            foreach (var provider in ((Dictionary<string, ZipChunkDataProvider>)field.GetValue(lazyProvider)!).Values)
-                provider.Dispose();
+            lazyProvider.Dispose();
         }
         session.Complete();
     }

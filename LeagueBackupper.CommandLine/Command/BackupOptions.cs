@@ -39,6 +39,9 @@ public partial class BackupOptions : BaseOptions
 [Verb("extract", HelpText = "extract a league client patch.")]
 public class ExtractOptions : BaseOptions
 {
+    [Option("cache-gib", Default = 4, HelpText = "Batch payload cache budget in GiB (e.g. 2, 4, 8). 0 disables batch prefetch. Process memory includes additional metadata.")]
+    public int CacheGiB { get; set; }
+
     [Option("no-read-cache", HelpText = "Disable the bounded ZIP read window cache for comparison.")]
     public bool NoReadCache { get; set; }
 
