@@ -184,7 +184,11 @@ public class PackStorageTests
     public void DefaultBuilderRejectsPackBeforeCreatingOutputAndExplicitFlagRejectsZip()
     {
         string source = CreateRepository(), destination = Path.Combine(_root, "destination");
-        PackRepositoryMigration.Migrate(source, destination);
+        // Backend gating should run before reading manifests or creating output,
+        // independently of the separately tested migration publication workflow.
+        Directory.CreateDirectory(destination);
+        File.WriteAllText(Path.Combine(destination, PackRepositoryMigration.MarkerName),
+            "{\"Format\":\"LeagueBackupper.Pack\",\"Version\":1}");
         string output = Path.Combine(_root, "must-not-exist");
         Assert.ThrowsException<NotSupportedException>(() =>
             new DefaultPatchExtractPipelineBuilder(destination, output).Build());
