@@ -39,6 +39,9 @@ public partial class BackupOptions : BaseOptions
 [Verb("extract", HelpText = "extract a league client patch.")]
 public class ExtractOptions : BaseOptions
 {
+    [Option("experimental-pack", HelpText = "Explicitly enable experimental, read-only Pack storage. Disabled by default; ordinary extraction uses ZIP.")]
+    public bool ExperimentalPack { get; set; }
+
     [Option("pack-gap-kib", Default = 256, HelpText = "Pack merge gap limit in KiB (0-4096); experimental tuning, ZIP unaffected.")]
     public int PackGapKiB { get; set; }
 

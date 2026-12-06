@@ -1,5 +1,7 @@
 # Pack v1（实验性，只读仓库）
 
+**主分支默认不启用 Pack。** 普通 backup/extract 继续使用 ZIP 与现有批量缓存优化。对 Pack 仓库执行 extract 或 validate-only，必须显式加 `--experimental-pack`；Core 调用者必须传 `enableExperimentalPack: true`，否则拒绝，不自动切换后端。对 ZIP 传该标志也会报错。`migrate-pack` / `benchmark-pack` 是显式的研究命令，不会被普通命令自动调用。
+
 ## 安全边界
 
 ZIP 兼容读取与原备份功能保留。Pack v1 目前只实现 ZIP → 新 Pack 仓库迁移、extract、validate-only；**拒绝 backup 追加 Pack 仓库**，不冒险将旧写入流程用于新格式。原 ZIP 仓库不得删除，至少完成迁移和目标版本还原校验后仍建议保留独立备份。
@@ -23,6 +25,6 @@ ZIP 兼容读取与原备份功能保留。Pack v1 目前只实现 ZIP → 新 P
 
 `benchmark-pack --zip-repo <ZIP根目录> --pack-repo <Pack根目录> --version <版本> --reports <新报告目录>` 对 Global/UI 两个 WAD 做只读、完整文件 MD5 校验的局部对照：ZIP 与 Pack 16/64/256/1024 KiB 间隙策略，第二轮倒序运行。缓存预算统一 2 GiB，结果写入 reports/results.json，冷热缓存和操作顺序未完全控制，因此只用于筛选策略，不替代 8 GiB 完整还原基准。
 
-自动按仓库标记选择 ZIP 或 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB（首版单间隙 16 KiB、累计 64 KiB，第二版按上述参数）；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
+按仓库标记检查格式，且仅在显式启用实验选项时允许 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB（首版单间隙 16 KiB、累计 64 KiB，第二版按上述参数）；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
 
 运行前检查磁盘空间；旧仓库约 75.7 GiB，完整转换另需相近空间。必须在新目录测试，不能将 output 或 stats 放进源仓库。测试报告应记录存储格式、预算、版本、盘符和实际路径。迁移同一机械盘会读写竞争，迁移耗时不作为恢复性能对比。

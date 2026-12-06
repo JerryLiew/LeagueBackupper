@@ -19,10 +19,12 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
     private readonly bool _useReadCache;
     private readonly long _batchCacheBytes;
     private readonly int _packGapKiB;
+    private readonly bool _enableExperimentalPack;
     
 
     public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false, bool useReadCache = true,
-        long batchCacheBytes = 4L * 1024 * 1024 * 1024, int packGapKiB = 256)
+        long batchCacheBytes = 4L * 1024 * 1024 * 1024, int packGapKiB = 256,
+        bool enableExperimentalPack = false)
     {
         dstFolder = dst;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
@@ -33,18 +35,25 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         if (batchCacheBytes < 0) throw new ArgumentOutOfRangeException(nameof(batchCacheBytes));
         _batchCacheBytes = batchCacheBytes;
         _packGapKiB = packGapKiB;
+        _enableExperimentalPack = enableExperimentalPack;
     }
 
     public override PatchExtractPipeline Build()
     {
+        string repository = Path.GetDirectoryName(_chunkDataFolder)!;
+        bool isPack = PackRepositoryMigration.IsPack(repository);
+        if (isPack && !_enableExperimentalPack)
+            throw new NotSupportedException("Experimental Pack storage is disabled. Explicitly enable it with --experimental-pack (Core: enableExperimentalPack: true).");
+        if (!isPack && _enableExperimentalPack)
+            throw new InvalidOperationException("Experimental Pack was requested, but this is not a Pack repository. Omit --experimental-pack for ZIP.");
+
         PatchManager patchManager = new JsonPatchManager(_patchInfoFolder);
         PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager =
             new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder);
 
-        string repository = Path.GetDirectoryName(_chunkDataFolder)!;
         ChunkDataProvider source;
         Func<string, (string Archive, long Order)> order;
-        if (PackRepositoryMigration.IsPack(repository))
+        if (isPack)
         {
             PackRepositoryMigration.ValidateMarker(repository);
             var pack = new PackChunkDataProvider(_chunkDataFolder, _packGapKiB);

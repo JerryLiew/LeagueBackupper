@@ -172,11 +172,31 @@ public class PackStorageTests
         Assert.IsTrue(PackRepositoryMigration.IsPack(destination));
         foreach (var pair in before) CollectionAssert.AreEqual(pair.Value, File.ReadAllBytes(pair.Key));
         string output = Path.Combine(_root, "output");
-        var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output, batchCacheBytes: 16).Build();
+        var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output, batchCacheBytes: 16,
+            enableExperimentalPack: true).Build();
         pipeline.Extract("test");
         CollectionAssert.AreEqual(new byte[] { 4, 5, 1, 2, 3, 4, 5 }, File.ReadAllBytes(Path.Combine(output, "folder", "test.bin")));
         Assert.ThrowsException<IOException>(() => PackRepositoryMigration.Migrate(source, destination));
         Assert.ThrowsException<NotSupportedException>(() => new DefaultPatchBackupPipelineBuilder(output, destination).Build());
+    }
+
+    [TestMethod]
+    public void DefaultBuilderRejectsPackBeforeCreatingOutputAndExplicitFlagRejectsZip()
+    {
+        string source = CreateRepository(), destination = Path.Combine(_root, "destination");
+        PackRepositoryMigration.Migrate(source, destination);
+        string output = Path.Combine(_root, "must-not-exist");
+        Assert.ThrowsException<NotSupportedException>(() =>
+            new DefaultPatchExtractPipelineBuilder(destination, output).Build());
+        Assert.ThrowsException<NotSupportedException>(() =>
+            new DefaultPatchExtractPipelineBuilder(destination, output, validateOnly: true).Build());
+        Assert.ThrowsException<InvalidOperationException>(() =>
+            new DefaultPatchExtractPipelineBuilder(source, output, enableExperimentalPack: true).Build());
+        Assert.IsFalse(Directory.Exists(output));
+        var pipeline = new DefaultPatchExtractPipelineBuilder(source, output, batchCacheBytes: 16).Build();
+        pipeline.Extract("test");
+        CollectionAssert.AreEqual(new byte[] { 4, 5, 1, 2, 3, 4, 5 },
+            File.ReadAllBytes(Path.Combine(output, "folder", "test.bin")));
     }
 
     [TestMethod]

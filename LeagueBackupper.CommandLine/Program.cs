@@ -142,13 +142,15 @@ int Extract(ExtractOptions options)
             options.ValidateOnly,
             !options.NoReadCache,
             options.CacheGiB * 1024L * 1024 * 1024,
-            options.PackGapKiB
+            options.PackGapKiB,
+            options.ExperimentalPack
         );
         PatchExtractPipeline pipeline = builder.Build();
         if (statistics != null)
         {
             statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
             statistics.Report.Context["storageFormat"] = isPack ? "pack-v1" : "zip";
+            statistics.Report.Context["experimentalPackEnabled"] = options.ExperimentalPack.ToString();
             statistics.Report.Context["packMergeGapKiB"] = options.PackGapKiB.ToString();
             statistics.Report.Context["batchReadOrder"] = isPack ? "pack-then-exact-offset" : "archive-then-central-directory-ordinal";
             statistics.Report.Context["zipReadCache"] = isPack ? "not-used" : options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
