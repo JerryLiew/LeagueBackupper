@@ -41,19 +41,26 @@ public sealed class PackFile : IDisposable
             using var checksum = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var entries = new List<PackEntry>((int)count);
             var hashes = new HashSet<string>(StringComparer.Ordinal);
-            Span<byte> record = stackalloc byte[32];
+            byte[] indexBuffer = new byte[1024 * 1024];
             long nextOffset = 16;
-            for (long i = 0; i < count; i++)
+            for (long i = 0; i < count;)
             {
-                _stream.ReadExactly(record);
-                checksum.AppendData(record);
-                string hash = Convert.ToHexString(record[..16]).ToLowerInvariant();
-                long offset = BinaryPrimitives.ReadInt64LittleEndian(record[16..]);
-                long length = BinaryPrimitives.ReadInt64LittleEndian(record[24..]);
-                if (offset != nextOffset || length < 0 || offset > indexOffset || length > indexOffset - offset || !hashes.Add(hash))
-                    throw new InvalidDataException("Pack contains invalid, overlapping, or duplicate entries.");
-                nextOffset = offset + length;
-                entries.Add(new PackEntry(hash, offset, length));
+                int records = (int)Math.Min(indexBuffer.Length / 32, count - i);
+                int bytes = records * 32;
+                _stream.ReadExactly(indexBuffer.AsSpan(0, bytes));
+                checksum.AppendData(indexBuffer.AsSpan(0, bytes));
+                for (int n = 0; n < records; n++)
+                {
+                    ReadOnlySpan<byte> record = indexBuffer.AsSpan(n * 32, 32);
+                    string hash = Convert.ToHexString(record[..16]).ToLowerInvariant();
+                    long offset = BinaryPrimitives.ReadInt64LittleEndian(record[16..]);
+                    long length = BinaryPrimitives.ReadInt64LittleEndian(record[24..]);
+                    if (offset != nextOffset || length < 0 || offset > indexOffset || length > indexOffset - offset || !hashes.Add(hash))
+                        throw new InvalidDataException("Pack contains invalid, overlapping, or duplicate entries.");
+                    nextOffset = offset + length;
+                    entries.Add(new PackEntry(hash, offset, length));
+                }
+                i += records;
             }
             if (nextOffset != indexOffset || !CryptographicOperations.FixedTimeEquals(checksum.GetHashAndReset(), footer.AsSpan(24, 32)))
                 throw new InvalidDataException("Pack directory checksum or payload bounds mismatch.");

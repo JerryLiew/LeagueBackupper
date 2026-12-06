@@ -9,8 +9,18 @@ public interface IBulkChunkReader
     void ReadBatch(IReadOnlyList<(string Hash, long Length)> chunks, Action<string, long, ReadOnlyMemory<byte>> receive);
 }
 
-public sealed class PackChunkDataProvider(string folder) : ChunkDataProvider, IBulkChunkReader
+public sealed class PackChunkDataProvider : ChunkDataProvider, IBulkChunkReader
 {
+    private readonly string _folder;
+    private readonly long _maxGap;
+    private readonly long _gapBudget;
+    public PackChunkDataProvider(string folder, int maxGapKiB = 256)
+    {
+        if (maxGapKiB < 0 || maxGapKiB > 4096) throw new ArgumentOutOfRangeException(nameof(maxGapKiB));
+        _folder = folder;
+        _maxGap = maxGapKiB * 1024L;
+        _gapBudget = Math.Min(4L * 1024 * 1024, _maxGap * 8);
+    }
     private readonly Dictionary<string, (PackFile File, PackEntry Entry)> _index = new(StringComparer.Ordinal);
     private readonly List<PackFile> _files = new();
     private byte[]? _transfer;
@@ -21,7 +31,7 @@ public sealed class PackChunkDataProvider(string folder) : ChunkDataProvider, IB
         using var timing = PerformanceStatistics.Current?.Measure("pack.providerInit");
         try
         {
-            foreach (string path in Directory.EnumerateFiles(folder, "*.lbp").Order(StringComparer.OrdinalIgnoreCase))
+            foreach (string path in Directory.EnumerateFiles(_folder, "*.lbp").Order(StringComparer.OrdinalIgnoreCase))
             {
                 var file = new PackFile(path);
                 _files.Add(file);
@@ -79,8 +89,8 @@ public sealed class PackChunkDataProvider(string folder) : ChunkDataProvider, IB
                 var candidate = Resolve(chunks[next]);
                 long gap = candidate.Entry.Offset - end;
                 long newEnd = candidate.Entry.Offset + candidate.Entry.Length;
-                if (!ReferenceEquals(candidate.File, first.File) || gap < 0 || gap > 16 * 1024 ||
-                    gaps + gap > 64 * 1024 || newEnd - start > TransferSize) break;
+                if (!ReferenceEquals(candidate.File, first.File) || gap < 0 || gap > _maxGap ||
+                    gaps + gap > _gapBudget || newEnd - start > TransferSize) break;
                 gaps += gap; end = newEnd; next++;
             }
             first.File.ReadExactlyAt(start, _transfer.AsSpan(0, (int)(end - start)));

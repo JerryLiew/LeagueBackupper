@@ -41,11 +41,12 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
         (MigratePackOptions opts) => MigratePack(opts),
+        (BenchmarkPackOptions opts) => BenchmarkPack(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -130,6 +131,8 @@ int Extract(ExtractOptions options)
     {
         if (options.CacheGiB < 0 || options.CacheGiB > 64)
             throw new ArgumentOutOfRangeException(nameof(options.CacheGiB), "cache-gib must be between 0 and 64.");
+        if (options.PackGapKiB < 0 || options.PackGapKiB > 4096)
+            throw new ArgumentOutOfRangeException(nameof(options.PackGapKiB));
         bool isPack = PackRepositoryMigration.IsPack(options.RepoFolder);
         if (!options.ValidateOnly)
             PackRepositoryMigration.EnsureSeparatePaths(options.RepoFolder, options.OutputFolder);
@@ -138,13 +141,15 @@ int Extract(ExtractOptions options)
             options.OutputFolder,
             options.ValidateOnly,
             !options.NoReadCache,
-            options.CacheGiB * 1024L * 1024 * 1024
+            options.CacheGiB * 1024L * 1024 * 1024,
+            options.PackGapKiB
         );
         PatchExtractPipeline pipeline = builder.Build();
         if (statistics != null)
         {
             statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
             statistics.Report.Context["storageFormat"] = isPack ? "pack-v1" : "zip";
+            statistics.Report.Context["packMergeGapKiB"] = options.PackGapKiB.ToString();
             statistics.Report.Context["batchReadOrder"] = isPack ? "pack-then-exact-offset" : "archive-then-central-directory-ordinal";
             statistics.Report.Context["zipReadCache"] = isPack ? "not-used" : options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
             statistics.Report.Context["zipReadCacheInitialWindowBytes"] = (options.CacheGiB > 0 ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize).ToString();
@@ -197,6 +202,16 @@ int MigratePack(MigratePackOptions options)
         Console.Error.WriteLine(exception);
         return 1;
     }
+}
+
+static int BenchmarkPack(BenchmarkPackOptions options)
+{
+    try
+    {
+        PackReadBenchmark.Run(options.ZipRepository, options.PackRepository, options.Version, options.Reports);
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
 
 static PerformanceStatistics? StartStatistics(string operation, BaseOptions options, string? source,

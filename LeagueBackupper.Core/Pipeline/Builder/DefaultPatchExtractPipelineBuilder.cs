@@ -18,10 +18,11 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
     private bool _validateOnly = false;
     private readonly bool _useReadCache;
     private readonly long _batchCacheBytes;
+    private readonly int _packGapKiB;
     
 
     public DefaultPatchExtractPipelineBuilder(string backupStorageFolder, string dst, bool validateOnly = false, bool useReadCache = true,
-        long batchCacheBytes = 4L * 1024 * 1024 * 1024)
+        long batchCacheBytes = 4L * 1024 * 1024 * 1024, int packGapKiB = 256)
     {
         dstFolder = dst;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
@@ -31,6 +32,7 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         _useReadCache = useReadCache;
         if (batchCacheBytes < 0) throw new ArgumentOutOfRangeException(nameof(batchCacheBytes));
         _batchCacheBytes = batchCacheBytes;
+        _packGapKiB = packGapKiB;
     }
 
     public override PatchExtractPipeline Build()
@@ -45,7 +47,7 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         if (PackRepositoryMigration.IsPack(repository))
         {
             PackRepositoryMigration.ValidateMarker(repository);
-            var pack = new PackChunkDataProvider(_chunkDataFolder);
+            var pack = new PackChunkDataProvider(_chunkDataFolder, _packGapKiB);
             source = pack; order = pack.GetReadOrder;
         }
         else

@@ -39,6 +39,9 @@ public partial class BackupOptions : BaseOptions
 [Verb("extract", HelpText = "extract a league client patch.")]
 public class ExtractOptions : BaseOptions
 {
+    [Option("pack-gap-kib", Default = 256, HelpText = "Pack merge gap limit in KiB (0-4096); experimental tuning, ZIP unaffected.")]
+    public int PackGapKiB { get; set; }
+
     [Option("cache-gib", Default = 4, HelpText = "Batch payload cache budget in GiB (e.g. 2, 4, 8). 0 disables batch prefetch. Process memory includes additional metadata.")]
     public int CacheGiB { get; set; }
 
@@ -75,6 +78,15 @@ public class MigratePackOptions : BaseOptions
     public required string Source { get; set; }
     [Option("destination", Required = true, HelpText = "New non-existing directory, separate from source.")]
     public required string Destination { get; set; }
+}
+
+[Verb("benchmark-pack", HelpText = "Read-only, hash-verified representative ZIP/Pack policy comparison (two reverse-order rounds).")]
+public class BenchmarkPackOptions
+{
+    [Option("zip-repo", Required = true)] public required string ZipRepository { get; set; }
+    [Option("pack-repo", Required = true)] public required string PackRepository { get; set; }
+    [Option("version", Required = true)] public required string Version { get; set; }
+    [Option("reports", Required = true)] public required string Reports { get; set; }
 }
 
 public class UpdateCheckOption

@@ -89,6 +89,48 @@ public class PackStorageTests
     }
 
     [TestMethod]
+    public void BatchedIndexLoadingCrossesBufferBoundaryAndKeepsChecksumValidation()
+    {
+        string path = Path.Combine(_root, "many.lbp");
+        using (var writer = new PackFileWriter(path))
+        {
+            for (int i = 0; i < 33000; i++)
+            {
+                byte[] bytes = BitConverter.GetBytes(i);
+                using var input = new MemoryStream(bytes);
+                writer.Add(Hash(bytes), bytes.Length, input);
+            }
+            writer.Complete();
+        }
+        using (var pack = new PackFile(path)) Assert.AreEqual(33000, pack.Entries.Count);
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite))
+        {
+            file.Position = 16 + 33000 * 4 + 32768 * 32;
+            int value = file.ReadByte(); file.Position--; file.WriteByte((byte)(value ^ 1));
+        }
+        Assert.ThrowsException<InvalidDataException>(() => new PackFile(path));
+    }
+
+    [DataTestMethod]
+    [DataRow(16, 2)]
+    [DataRow(256, 1)]
+    public void ConfigurableMergeGapChangesRangesWithoutChangingOutput(int gapKiB, int expectedRanges)
+    {
+        byte[] a = [1, 2], unused = new byte[100 * 1024], b = [3, 4];
+        CreatePack(a, unused, b);
+        using var statistics = new LeagueBackupper.Core.Diagnostics.PerformanceStatistics("test", Path.Combine(_root, "stats.json"), new());
+        using var provider = new PackChunkDataProvider(_root, gapKiB);
+        provider.Init("test");
+        var received = new Dictionary<string, byte[]>();
+        provider.ReadBatch(new[] { (Hash(a), 2L), (Hash(b), 2L) },
+            (hash, _, memory) => received.Add(hash, memory.ToArray()));
+        CollectionAssert.AreEqual(a, received[Hash(a)]);
+        CollectionAssert.AreEqual(b, received[Hash(b)]);
+        Assert.AreEqual((long)expectedRanges, statistics.Count("pack.mergedRanges"));
+        statistics.Complete();
+    }
+
+    [TestMethod]
     public void WriterRejectsBadHashesDuplicatesAndOverwrite()
     {
         string path = CreatePack([1]);

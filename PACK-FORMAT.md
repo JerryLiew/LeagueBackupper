@@ -19,6 +19,10 @@ ZIP 兼容读取与原备份功能保留。Pack v1 目前只实现 ZIP → 新 P
 
 ## 读取与测试
 
-自动按仓库标记选择 ZIP 或 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB，单个间隙最多 16 KiB，每区间间隙合计最多 64 KiB；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
+第二版读取器：索引按 1 MiB 分段加载并保持同样的完整 SHA-256 校验；Pack 合并间隙通过 `--pack-gap-kib` 设置（0–4096，候选默认 256 KiB），区间最大 8 MiB，累计间隙上限为单间隙上限的 8 倍且不超过 4 MiB。不更改已有 Pack 文件或 ZIP 仓库。该默认值是待实测候选，不代表已证明更快。
+
+`benchmark-pack --zip-repo <ZIP根目录> --pack-repo <Pack根目录> --version <版本> --reports <新报告目录>` 对 Global/UI 两个 WAD 做只读、完整文件 MD5 校验的局部对照：ZIP 与 Pack 16/64/256/1024 KiB 间隙策略，第二轮倒序运行。缓存预算统一 2 GiB，结果写入 reports/results.json，冷热缓存和操作顺序未完全控制，因此只用于筛选策略，不替代 8 GiB 完整还原基准。
+
+自动按仓库标记选择 ZIP 或 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB（首版单间隙 16 KiB、累计 64 KiB，第二版按上述参数）；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
 
 运行前检查磁盘空间；旧仓库约 75.7 GiB，完整转换另需相近空间。必须在新目录测试，不能将 output 或 stats 放进源仓库。测试报告应记录存储格式、预算、版本、盘符和实际路径。迁移同一机械盘会读写竞争，迁移耗时不作为恢复性能对比。
