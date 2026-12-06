@@ -1,6 +1,7 @@
 using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
+using LeagueBackupper.Core.Pack;
 
 namespace LeagueBackupper.Core.DataBlock;
 
@@ -83,7 +84,23 @@ public sealed class BatchChunkDataProvider : ChunkDataProvider
         PerformanceStatistics.Current?.Observe("batch.payloadSizes", size);
         var sorted = _cached.Select(pair => (pair.Key, pair.Value, Source: _order(pair.Key)))
             .OrderBy(item => item.Source.Archive, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(item => item.Source.Order);
+            .ThenBy(item => item.Source.Order).ToArray();
+        if (_source is IBulkChunkReader bulk)
+        {
+            bulk.ReadBatch(sorted.Select(item => (item.Key, item.Value.Length)).ToArray(), (hash, position, data) =>
+            {
+                long offset = _cached[hash].Offset + position;
+                ReadOnlySpan<byte> remaining = data.Span;
+                while (!remaining.IsEmpty)
+                {
+                    int slab = (int)(offset / SlabSize), within = (int)(offset % SlabSize);
+                    int count = Math.Min(remaining.Length, _slabs[slab].Length - within);
+                    remaining[..count].CopyTo(_slabs[slab].AsSpan(within, count));
+                    offset += count; remaining = remaining[count..];
+                }
+            });
+            return;
+        }
         foreach (var item in sorted)
         {
             using Stream input = _source.OpenRead(item.Key);

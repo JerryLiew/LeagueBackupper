@@ -9,6 +9,7 @@ using LeagueBackupper.Core;
 using LeagueBackupper.Core.Extract;
 using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.Pipeline;
+using LeagueBackupper.Core.Pack;
 using Serilog;
 
 LoggerConfiguration logger = new LoggerConfiguration()
@@ -40,12 +41,11 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, UpdateCheckOption>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
-        (UpdateCheckOption opts) => UpdateCheck(opts),
-        (RepoUpdateOption opts) => UpdateRepoVersion(opts),
+        (MigratePackOptions opts) => MigratePack(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -58,6 +58,8 @@ int Backup(BackupOptions options)
     using var statistics = StartStatistics("backup", options, options.GameFolder, options.RepoFolder, null, null);
     try
     {
+        if (PackRepositoryMigration.IsPack(options.RepoFolder))
+            throw new NotSupportedException("Pack v1 repositories are read-only. Backup was not started.");
         if (!Directory.Exists(options.RepoFolder))
         {
             Log.Information($"RepoFolder {options.RepoFolder} does not exist. Creating directory...");
@@ -128,6 +130,9 @@ int Extract(ExtractOptions options)
     {
         if (options.CacheGiB < 0 || options.CacheGiB > 64)
             throw new ArgumentOutOfRangeException(nameof(options.CacheGiB), "cache-gib must be between 0 and 64.");
+        bool isPack = PackRepositoryMigration.IsPack(options.RepoFolder);
+        if (!options.ValidateOnly)
+            PackRepositoryMigration.EnsureSeparatePaths(options.RepoFolder, options.OutputFolder);
         PatchExtractPipelineBuilder builder = new DefaultPatchExtractPipelineBuilder(
             options.RepoFolder,
             options.OutputFolder,
@@ -139,8 +144,9 @@ int Extract(ExtractOptions options)
         if (statistics != null)
         {
             statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
-            statistics.Report.Context["batchReadOrder"] = "archive-then-central-directory-ordinal";
-            statistics.Report.Context["zipReadCache"] = options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
+            statistics.Report.Context["storageFormat"] = isPack ? "pack-v1" : "zip";
+            statistics.Report.Context["batchReadOrder"] = isPack ? "pack-then-exact-offset" : "archive-then-central-directory-ordinal";
+            statistics.Report.Context["zipReadCache"] = isPack ? "not-used" : options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
             statistics.Report.Context["zipReadCacheInitialWindowBytes"] = (options.CacheGiB > 0 ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize).ToString();
             statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
             statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
@@ -166,6 +172,29 @@ int Extract(ExtractOptions options)
     {
         statistics?.Fail(e);
         Log.Error(e.ToString());
+        return 1;
+    }
+}
+
+int MigratePack(MigratePackOptions options)
+{
+    // Validate BEFORE creating diagnostics: a stats path inside source must never write there.
+    PackRepositoryMigration.EnsureSeparatePaths(options.Source, options.Destination);
+    string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"migration_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
+    PackRepositoryMigration.EnsureSeparatePaths(options.Source, report);
+    PackRepositoryMigration.EnsureSeparatePaths(options.Destination, report);
+    options.StatsFile = report;
+    using var statistics = StartStatistics("migrate-pack", options, options.Source, options.Source, options.Destination, null);
+    try
+    {
+        PackRepositoryMigration.Migrate(options.Source, options.Destination, Console.WriteLine);
+        statistics?.Complete();
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        statistics?.Fail(exception);
+        Console.Error.WriteLine(exception);
         return 1;
     }
 }

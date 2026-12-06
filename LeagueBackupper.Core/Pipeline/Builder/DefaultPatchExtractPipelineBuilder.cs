@@ -5,6 +5,7 @@ using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.MultiChunkFileDataStorage;
 using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 using LeagueBackupper.Core.PatchOutput;
+using LeagueBackupper.Core.Pack;
 
 namespace LeagueBackupper.Core.Pipeline;
 
@@ -38,10 +39,22 @@ public class DefaultPatchExtractPipelineBuilder : PatchExtractPipelineBuilder
         PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager =
             new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder);
 
-        var zipProvider = new ZipFilesChunkDataProvider(_useReadCache, _batchCacheBytes > 0).WithFolder(_chunkDataFolder);
+        string repository = Path.GetDirectoryName(_chunkDataFolder)!;
+        ChunkDataProvider source;
+        Func<string, (string Archive, long Order)> order;
+        if (PackRepositoryMigration.IsPack(repository))
+        {
+            PackRepositoryMigration.ValidateMarker(repository);
+            var pack = new PackChunkDataProvider(_chunkDataFolder);
+            source = pack; order = pack.GetReadOrder;
+        }
+        else
+        {
+            var zip = new ZipFilesChunkDataProvider(_useReadCache, _batchCacheBytes > 0).WithFolder(_chunkDataFolder);
+            source = zip; order = zip.GetReadOrder;
+        }
         ChunkDataProvider chunkDataProvider = _batchCacheBytes > 0
-            ? new BatchChunkDataProvider(zipProvider, _batchCacheBytes, zipProvider.GetReadOrder)
-            : zipProvider;
+            ? new BatchChunkDataProvider(source, _batchCacheBytes, order) : source;
         PatchDataProvider dataProvider = new DefaultPatchDataProvider(
             patchMultiChunkFileInfoManager,
             chunkDataProvider

@@ -68,6 +68,15 @@ public class ExtractOptions : BaseOptions
     // public required IEnumerable<string> DataBlockZipFiles { get; set; }
 }
 
+[Verb("migrate-pack", HelpText = "Copy a ZIP repository to a NEW verified Pack repository. Never modifies the source.")]
+public class MigratePackOptions : BaseOptions
+{
+    [Option("source", Required = true)]
+    public required string Source { get; set; }
+    [Option("destination", Required = true, HelpText = "New non-existing directory, separate from source.")]
+    public required string Destination { get; set; }
+}
+
 public class UpdateCheckOption
 {
     [Option('r', Required = true, HelpText = "repo-folder for storing all backup data.")]

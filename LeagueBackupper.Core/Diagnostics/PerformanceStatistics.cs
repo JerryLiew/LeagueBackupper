@@ -120,7 +120,7 @@ public sealed class PerformanceStatistics : IDisposable
         }
         // Cached runs expose both layers; total observed bytes count only the lower layer.
         if (statistics.Category != "zip.logical.read") _readBytes += actual;
-        if (actual > 0 && statistics.Category is "zip.read" or "zip.file.read")
+        if (actual > 0 && statistics.Category is "zip.read" or "zip.file.read" or "pack.file.read")
         {
             if (_lastReadArchive != null && _lastReadArchive != statistics.Path) Add("zip.actualReadArchiveSwitches");
             _lastReadArchive = statistics.Path;
