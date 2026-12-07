@@ -12,8 +12,10 @@ public static class RepositoryLayoutMaterializer
 {
     private sealed record PlannedChunk(string Hash, long Length, int Container, long Offset);
 
-    public static void Run(string source, string planPath, string destination, Action<string>? progress = null)
+    public static void Run(string source, string planPath, string destination, Action<string>? progress = null, int cacheGiB = 4)
     {
+        if (cacheGiB < 1 || cacheGiB > 64) throw new ArgumentOutOfRangeException(nameof(cacheGiB));
+        long cacheBytes = cacheGiB * 1024L * 1024 * 1024;
         source = Path.GetFullPath(source); destination = Path.GetFullPath(destination); planPath = Path.GetFullPath(planPath);
         PackRepositoryMigration.EnsureSeparatePaths(source, destination);
         PackRepositoryMigration.EnsureSeparatePaths(source, planPath);
@@ -45,7 +47,7 @@ public static class RepositoryLayoutMaterializer
             if (next != container || position != offset || length < 0 || !lengths.TryAdd(fields[0], length))
                 throw new InvalidDataException("Duplicate hash, non-contiguous container, or invalid offset.");
             offset = checked(offset + length);
-            if (offset - 16 > 4L * 1024 * 1024 * 1024) throw new InvalidDataException("Plan container exceeds 4 GiB payload budget.");
+            if (offset - 16 > cacheBytes) throw new InvalidDataException("Plan container exceeds materialization payload budget.");
             plan.Add(new PlannedChunk(fields[0], length, container, position));
         }
         if (plan.Count == 0) throw new InvalidDataException("Empty plan.");
@@ -72,7 +74,7 @@ public static class RepositoryLayoutMaterializer
                     File.Copy(path, Path.Combine(staging, directory, Path.GetFileName(path)), false);
             }
             File.Copy(Path.Combine(source, "info.json"), Path.Combine(staging, "info.json"), false);
-            using var batch = new BatchChunkDataProvider(zip, 4L * 1024 * 1024 * 1024, zip.GetReadOrder);
+            using var batch = new BatchChunkDataProvider(zip, cacheBytes, zip.GetReadOrder);
             foreach (var group in plan.GroupBy(c => c.Container))
             {
                 var definitions = group.Select(c => new ChunkInfo { Hash = c.Hash, Length = c.Length }).ToArray();

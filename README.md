@@ -47,6 +47,8 @@ LeagueBackupper.Commandline.exe extract -r <repo_path> -v <patch_version> -o <ou
 
 ### Experimental Pack storage (disabled by default)
 
+For copy-only automatic repository reorganization with configurable strategy selection, stage pauses/resume, and full-version validation, see `REPOSITORY-OPTIMIZER.md` (`optimize-repository`). This creates a new experimental Pack repository; it never converts the source in place.
+
 Pack code and migration/benchmark commands are retained for research, not as the default backend. A Pack repository requires explicit opt-in for extraction **and** validation:
 
 ```bash

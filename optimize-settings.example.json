@@ -1,0 +1,31 @@
+{
+  "SchemaVersion": 1,
+  "Analysis": {
+    "BudgetsGiB": [2, 4, 8],
+    "AffinityBudgetGiB": 4,
+    "ContainerGiB": 4,
+    "MergeGapKiB": 256,
+    "MergeGapBudgetKiB": 2048,
+    "ReadRangeMiB": 8,
+    "CandidateAlgorithms": [
+      "historical-repacked",
+      "first-use",
+      "version-affinity",
+      "batch-affinity"
+    ]
+  },
+  "Selector": "balanced",
+  "Selection": {
+    "RangeWeight": 0.65,
+    "ReadBytesWeight": 0.30,
+    "ContainerVisitsWeight": 0.05,
+    "MaxRangeRatio": 1.05,
+    "MaxReadRatio": 1.10,
+    "VersionWeights": {},
+    "BudgetWeights": {}
+  },
+  "MaterializationCacheGiB": 4,
+  "VerificationCacheGiB": 4,
+  "PackGapKiB": 256,
+  "PerformanceStatistics": true
+}

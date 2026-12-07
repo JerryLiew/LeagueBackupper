@@ -19,8 +19,8 @@ public static class RepositoryLayoutAnalyzer
         public int Source = source;
         public long Offset = offset;
         public BigInteger Versions;
-        public ulong[] BatchXor = new ulong[3];
-        public ulong[] BatchSum = new ulong[3];
+        public ulong BatchXor;
+        public ulong BatchSum;
         public long First = long.MaxValue;
         public long References;
     }
@@ -30,8 +30,14 @@ public static class RepositoryLayoutAnalyzer
     public sealed record Metric(string Layout, string Version, int BudgetGiB, long Batches,
         long ContainerVisits, long ExactRanges, long MergedRanges, long RequiredBytes, long ReadBytes, long GapBytes);
 
-    public static void Run(string repository, string reports, Action<string>? progress = null)
+    public static void Run(string repository, string reports, Action<string>? progress = null,
+        LayoutAnalysisSettings? settings = null, IReadOnlyDictionary<string, ILayoutCandidateGenerator>? generators = null)
     {
+        settings ??= new LayoutAnalysisSettings();
+        settings.Validate();
+        generators ??= LayoutGenerators.Defaults();
+        foreach (string id in settings.CandidateAlgorithms)
+            if (!generators.ContainsKey(id)) throw new ArgumentException($"Unknown layout algorithm: {id}");
         repository = Path.GetFullPath(repository); reports = Path.GetFullPath(reports);
         PackRepositoryMigration.EnsureSeparatePaths(repository, reports);
         if (Directory.Exists(reports) || File.Exists(reports)) throw new IOException("Report directory must not exist.");
@@ -76,7 +82,7 @@ public static class RepositoryLayoutAnalyzer
         }
         var batches = new List<Batch>();
         long ordinal = 0;
-        int[] budgets = [2, 4, 8];
+        int[] budgets = settings.BudgetsGiB;
         for (int v = 0; v < versions.Count; v++)
         {
             string version = versions[v];
@@ -118,8 +124,11 @@ public static class RepositoryLayoutAnalyzer
                     ulong token = Mix((ulong)batchId);
                     foreach (int id in current)
                     {
-                        chunks[id].BatchXor[b] ^= token;
-                        chunks[id].BatchSum[b] = unchecked(chunks[id].BatchSum[b] + token);
+                        if (budgets[b] == settings.AffinityBudgetGiB)
+                        {
+                            chunks[id].BatchXor ^= token;
+                            chunks[id].BatchSum = unchecked(chunks[id].BatchSum + token);
+                        }
                     }
                     batches.Add(new Batch(version, budgets[b], current.ToArray(), bytes, oversized));
                     current.Clear(); bytes = 0;
@@ -164,8 +173,8 @@ public static class RepositoryLayoutAnalyzer
                     if (pack != container || offset != exactEnd) exact++;
                     exactEnd = offset + length;
                     long gap = offset - end;
-                    if (pack != container || gap < 0 || gap > 256 * 1024 || gaps + gap > 2L * 1024 * 1024 ||
-                        offset + length - rangeStart > 8L * 1024 * 1024)
+                    if (pack != container || gap < 0 || gap > settings.MergeGapKiB * 1024L || gaps + gap > settings.MergeGapBudgetKiB * 1024L ||
+                        offset + length - rangeStart > settings.ReadRangeMiB * 1024L * 1024)
                     {
                         merged++; read += length; rangeStart = offset; end = offset + length; gaps = 0;
                     }
@@ -181,31 +190,32 @@ public static class RepositoryLayoutAnalyzer
             File.WriteAllText(Path.Combine(reports, "metrics.json"), JsonSerializer.Serialize(metrics, new JsonSerializerOptions { WriteIndented = true }));
         }
         Evaluate(historical);
-        var orders = new (string Name, Func<IEnumerable<int>> Order)[]
+        var profiles = chunks.Select((c, id) => new LayoutChunkProfile(id, c.Versions, c.First, c.BatchXor, c.BatchSum)).ToArray();
+        foreach (string algorithm in settings.CandidateAlgorithms)
         {
-            ("historical-repacked", () => Enumerable.Range(0, count)),
-            ("first-use", () => Enumerable.Range(0, count).OrderBy(id => chunks[id].First).ThenBy(id => id)),
-            ("version-affinity", () => Enumerable.Range(0, count).OrderBy(id => chunks[id].Versions).ThenBy(id => chunks[id].First)),
-            ("batch-affinity-4g", () => Enumerable.Range(0, count).OrderBy(id => chunks[id].Versions)
-                .ThenBy(id => chunks[id].BatchXor[1]).ThenBy(id => chunks[id].BatchSum[1]).ThenBy(id => chunks[id].First))
-        };
-        foreach (var candidate in orders)
-        {
+            string name = algorithm == "batch-affinity" ? $"batch-affinity-{settings.AffinityBudgetGiB}g" : algorithm;
+            if (Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new ArgumentException("Invalid candidate name.");
             var containers = new int[count]; var offsets = new long[count];
+            var seen = new HashSet<int>();
             int pack = 0; long position = 16;
-            using (var plan = new StreamWriter(Path.Combine(reports, candidate.Name + ".tsv"), false, new UTF8Encoding(false)))
+            using (var plan = new StreamWriter(Path.Combine(reports, name + ".tsv"), false, new UTF8Encoding(false)))
             {
                 plan.WriteLine("Hash\tLength\tContainer\tOffset\tSourceZip\tSourceOrdinalOffset");
-                foreach (int id in candidate.Order())
+                foreach (int id in generators[algorithm].Order(profiles))
                 {
+                    if (id < 0 || id >= count || !seen.Add(id)) throw new InvalidDataException("Layout generator returned invalid/duplicate chunk IDs.");
                     var chunk = chunks[id];
-                    if (position > 16 && chunk.Length > 4L * 1024 * 1024 * 1024 - (position - 16)) { pack++; position = 16; }
+                    if (chunk.Length > settings.ContainerGiB * 1024L * 1024 * 1024)
+                        throw new InvalidDataException("Chunk exceeds configured container size; increase ContainerGiB.");
+                    if (position > 16 && chunk.Length > settings.ContainerGiB * 1024L * 1024 * 1024 - (position - 16)) { pack++; position = 16; }
                     containers[id] = pack; offsets[id] = position;
                     plan.WriteLine($"{chunk.Hash}\t{chunk.Length}\t{pack}\t{position}\t{Path.GetFileName(zipFiles[chunk.Source])}\t{chunk.Offset}");
                     position = checked(position + chunk.Length);
                 }
             }
-            Evaluate(new Layout(candidate.Name, containers, offsets));
+            if (seen.Count != count) throw new InvalidDataException("Layout generator omitted chunks.");
+            Evaluate(new Layout(name, containers, offsets));
         }
         // Recheck the exact input list plus all observed input identities; no payload scanning.
         var after = new Dictionary<string, string>();
@@ -226,14 +236,15 @@ public static class RepositoryLayoutAnalyzer
             PayloadBytes = chunks.Sum(c => c.Length), UnreferencedChunks = chunks.Count(c => c.References == 0),
             ChunkReferences = chunks.Sum(c => c.References), Batches = batches.Count,
             StartedUtc = started, FinishedUtc = DateTimeOffset.UtcNow,
+            Settings = settings,
             Notes = new[]
             {
                 "Metadata-only simulation, no payload read, physical disk offsets, HDD seeks, elapsed-time prediction or output correctness verification.",
                 "Historical ZIP entry ordinals are modeled as contiguous uncompressed payloads per ZIP; ZIP headers/compression/fragmentation excluded.",
-                "Candidates are no-duplication raw layouts with 4 GiB payload containers; oversized chunks occupy one container.",
+                $"Candidates are no-duplication raw layouts with {settings.ContainerGiB} GiB payload containers; larger chunks are rejected.",
                 "All versions have equal evaluation weight, ordered as info.json. Plans contain each repository chunk exactly once, including unreferenced chunks.",
-                "Batch-affinity uses paired 64-bit membership fingerprints (collision possible), not exact graph partitioning or a claim of optimality.",
-                "Merged ranges model 256 KiB single gaps, 2 MiB total gaps, 8 MiB ranges; chunks larger than 8 MiB count as one logical range, not one I/O.",
+                $"Batch-affinity uses paired 64-bit membership fingerprints at {settings.AffinityBudgetGiB} GiB (collision possible), not exact graph partitioning or a claim of optimality.",
+                $"Merged ranges model {settings.MergeGapKiB} KiB single gaps, {settings.MergeGapBudgetKiB} KiB total gaps, {settings.ReadRangeMiB} MiB ranges; larger chunks count as one logical range, not one I/O.",
                 "Batch planning matches positive-length synchronous payload budget behavior; oversized chunks are modeled as dedicated streaming batches.",
                 "Repository data opened read-only; report and plans are outside input. Input ZIP lengths/timestamps and JSON SHA-256 rechecked, not payload hashes."
             }
