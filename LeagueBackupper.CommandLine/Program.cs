@@ -41,12 +41,13 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions, AnalyzeLayoutOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
         (MigratePackOptions opts) => MigratePack(opts),
         (BenchmarkPackOptions opts) => BenchmarkPack(opts),
+        (AnalyzeLayoutOptions opts) => AnalyzeLayout(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -204,6 +205,16 @@ int MigratePack(MigratePackOptions options)
         Console.Error.WriteLine(exception);
         return 1;
     }
+}
+
+static int AnalyzeLayout(AnalyzeLayoutOptions options)
+{
+    try
+    {
+        LeagueBackupper.Core.Layout.RepositoryLayoutAnalyzer.Run(options.Repository, options.Reports, Console.WriteLine);
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
 
 static int BenchmarkPack(BenchmarkPackOptions options)

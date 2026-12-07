@@ -92,6 +92,13 @@ public class BenchmarkPackOptions
     [Option("reports", Required = true)] public required string Reports { get; set; }
 }
 
+[Verb("analyze-layout", HelpText = "Read-only ZIP repository layout and restore-batch simulation; writes plans outside source.")]
+public class AnalyzeLayoutOptions
+{
+    [Option("repository", Required = true)] public required string Repository { get; set; }
+    [Option("reports", Required = true)] public required string Reports { get; set; }
+}
+
 public class UpdateCheckOption
 {
     [Option('r', Required = true, HelpText = "repo-folder for storing all backup data.")]
