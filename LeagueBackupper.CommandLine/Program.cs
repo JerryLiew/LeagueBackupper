@@ -41,13 +41,14 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions, AnalyzeLayoutOptions>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions, AnalyzeLayoutOptions, MaterializeLayoutOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
         (MigratePackOptions opts) => MigratePack(opts),
         (BenchmarkPackOptions opts) => BenchmarkPack(opts),
         (AnalyzeLayoutOptions opts) => AnalyzeLayout(opts),
+        (MaterializeLayoutOptions opts) => MaterializeLayout(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -205,6 +206,26 @@ int MigratePack(MigratePackOptions options)
         Console.Error.WriteLine(exception);
         return 1;
     }
+}
+
+int MaterializeLayout(MaterializeLayoutOptions options)
+{
+    try
+    {
+        string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"layout_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
+        PackRepositoryMigration.EnsureSeparatePaths(options.Source, report);
+        PackRepositoryMigration.EnsureSeparatePaths(options.Destination, report);
+        if (Path.GetFullPath(options.Plan).Equals(report, StringComparison.OrdinalIgnoreCase)) throw new IOException("Report must not overwrite plan.");
+        options.StatsFile = report;
+        using var statistics = StartStatistics("materialize-layout", options, options.Source, options.Source, options.Destination, null);
+        try
+        {
+            LeagueBackupper.Core.Layout.RepositoryLayoutMaterializer.Run(options.Source, options.Plan, options.Destination, Console.WriteLine);
+            statistics?.Complete(); return 0;
+        }
+        catch (Exception exception) { statistics?.Fail(exception); throw; }
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
 
 static int AnalyzeLayout(AnalyzeLayoutOptions options)

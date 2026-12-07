@@ -99,6 +99,14 @@ public class AnalyzeLayoutOptions
     [Option("reports", Required = true)] public required string Reports { get; set; }
 }
 
+[Verb("materialize-layout", HelpText = "Create a NEW verified reordered Pack repository from a ZIP source and layout plan; source is read-only.")]
+public class MaterializeLayoutOptions : BaseOptions
+{
+    [Option("source", Required = true)] public required string Source { get; set; }
+    [Option("plan", Required = true)] public required string Plan { get; set; }
+    [Option("destination", Required = true)] public required string Destination { get; set; }
+}
+
 public class UpdateCheckOption
 {
     [Option('r', Required = true, HelpText = "repo-folder for storing all backup data.")]

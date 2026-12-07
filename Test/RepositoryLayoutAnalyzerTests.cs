@@ -5,6 +5,8 @@ using LeagueBackupper.Core;
 using LeagueBackupper.Core.Layout;
 using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.Structure;
+using LeagueBackupper.Core.Pack;
+using LeagueBackupper.Core.Pipeline;
 
 namespace Test;
 
@@ -51,6 +53,37 @@ public class RepositoryLayoutAnalyzerTests
                 string[] plannedHashes = File.ReadAllLines(plan).Skip(1).Select(line => line.Split('\t')[0]).ToArray();
                 CollectionAssert.AreEquivalent(hashes, plannedHashes);
             }
+            string destination = Path.Combine(root, "reordered");
+            string selectedPlan = Path.Combine(reports, "batch-affinity-4g.tsv");
+            RepositoryLayoutMaterializer.Run(source, selectedPlan, destination);
+            Assert.IsTrue(PackRepositoryMigration.IsPack(destination));
+            using (var provider = new PackChunkDataProvider(Path.Combine(destination, "data")))
+            {
+                provider.Init("test");
+                for (int i = 0; i < payloads.Length; i++)
+                {
+                    using var input = provider.OpenRead(hashes[i]);
+                    using var output = new MemoryStream(); input.CopyTo(output);
+                    CollectionAssert.AreEqual(payloads[i], output.ToArray());
+                }
+            }
+            foreach (string version in versions)
+            {
+                string output = Path.Combine(root, "extracted-" + version);
+                var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output,
+                    batchCacheBytes: 16, enableExperimentalPack: true).Build();
+                pipeline.Extract(version);
+                int[] order = version == "a" ? [1, 0, 1, 2] : [0, 1];
+                CollectionAssert.AreEqual(order.SelectMany(i => payloads[i]).ToArray(), File.ReadAllBytes(Path.Combine(output, "test")));
+            }
+            foreach (var pair in original) CollectionAssert.AreEqual(pair.Value, File.ReadAllBytes(pair.Key));
+            Assert.ThrowsException<IOException>(() => RepositoryLayoutMaterializer.Run(source, selectedPlan, destination));
+            Assert.ThrowsException<IOException>(() => RepositoryLayoutMaterializer.Run(source, selectedPlan, Path.Combine(source, "nested")));
+            string badPlan = Path.Combine(root, "bad.tsv");
+            string[] lines = File.ReadAllLines(selectedPlan);
+            File.WriteAllLines(badPlan, lines.Concat(new[] { lines[1] }));
+            Assert.ThrowsException<InvalidDataException>(() => RepositoryLayoutMaterializer.Run(source, badPlan, Path.Combine(root, "bad-output")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "bad-output")));
             Assert.ThrowsException<IOException>(() => RepositoryLayoutAnalyzer.Run(source, reports));
             Assert.ThrowsException<IOException>(() => RepositoryLayoutAnalyzer.Run(source, Path.Combine(source, "reports")));
         }

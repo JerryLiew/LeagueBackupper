@@ -16,7 +16,7 @@ public class ZipChunkDataProvider : ChunkDataProvider, IDisposable
     {
         using var timing = PerformanceStatistics.Current?.Measure("extract.zipProviderInit");
         _zipPath = zipPath;
-        _zipStream = File.Open(zipPath, FileMode.Open);
+        _zipStream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (readCache != null)
         {
             if (PerformanceStatistics.Current is { } physicalStatistics)
