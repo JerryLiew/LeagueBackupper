@@ -29,13 +29,3 @@ allocation.zipWriteBufferBytes 和 explicitChunkArrayBytes 现在是实际新分
 `--no-history-index` 回退旧全量 JSON 反序列化扫描；`--no-file-reuse` 禁用整个文件复用。首次构建成本计入备份；后续仍需读历史 JSON 字节做 SHA-256，并不是零 I/O。缓存写入失败不影响本次已构建内存索引，报告 history.indexWriteFailures；其他异常不会悄悄当作备份成功。计数包含 history.indexHits/Misses/IncrementalUpdates/BuiltManifests/ValidatedManifestBytes/DefinitionBytes，阶段为 backup.historyIndexSourceValidation/Build/ReadDefinitions。
 
 实验脚本：E:\temp\lol_test\backup_history_index_test\run-test.py。使用相同副本准备状态运行 scan、index-cold、index-warm，每轮完整文件校验，比较旧基线新增 Entry 集合及 JSON SHA-256，最终移回原件恢复副本；原件/生成数据留在 H:\lol\backup_history_index_results，根缓存保留供后续失效重建。准备阶段用 Python 读取引用清单，不计入备份计时。
-
-## 第三轮：WAD 完整/块哈希合并准备
-
-默认在第一遍顺序读取 WAD 时，同时更新完整 MD5 和各原始分段 MD5，仅保留有序块描述与来源种类（不是整文件数据）。历史整文件复用仍在完整哈希已知后执行；未复用的文件直接使用准备好的块哈希判断存在性，第二阶段只回读新增块，回读后再次核对新增块 MD5 再写 ZIP，避免在源变化时把错误字节写到旧哈希名下。长度和修改时间也检查，但不是原子客户端快照：备份期间仍应保持源目录静止。
-
-`--no-combined-hash` 回退此前两遍路径。普通文件暂不变。新增 backup.combinedHash、backup.newChunkVerifyHash、prepared.files/fileBytes/chunkDescriptors。原 backup.fullFileHash 阶段现在包含合并块哈希的时间，因此不能只比较阶段标签认定提速；应比较总耗时、所有源流读取量、内存和最终完整文件校验。完整文件和块仍各自计算 MD5，并没有减少两种哈希的数学工作；主要是合并读取/缓存局部性以及不再回读已存在块。首次备份或新增比例高时可能收益小甚至退化。
-
-每个 WAD 准备使用 1 MiB 流式缓冲，描述符随全版本暂存，第二阶段处理后释放该文件引用；元数据内存可能增加。复用的未变 WAD 也在准备阶段解析块并计算块哈希，属于保留安全内容哈希和单遍准备之间的取舍，需要通过实测评价。
-
-实验目录 E:\temp\lol_test\backup_combined_hash_test，结果与回退原件在 H:\lol\backup_combined_hash_results；two-pass / combined / combined-repeat 三轮使用相同源和副本初始状态，均完整校验并与最早基线的新增块集合、清单 SHA-256 比对，成功后恢复副本。不控制缓存冷热，重复合并轮也不是严格随机化实验。
