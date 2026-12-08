@@ -1,21 +1,35 @@
-# ZIP 备份性能优化
+# 备份性能：实测后的收敛方案
 
-备份格式、块哈希与拆分边界保持不变：
+## 最终保留
 
-- ZIP 写入缓冲区整次备份复用一个 1 MiB 数组。
-- WAD 使用可增长、跨块复用的数组，只处理有效长度；不把旧尾部写入新块。最大块缓冲仍可能较大。
-- 全文件 MD5 流及时释放。
-- 先计算输入完整 MD5；历史文件内容哈希匹配时，验证长度、连续偏移和每个引用块存在后复制完整拆块定义到新版本，跳过第二次打开/读取和 WAD 解析。历史匹配记录按 JSON 数组流式扫描，只保留本次需要的定义。
-- `--no-file-reuse` 关闭历史文件复用，便于隔离缓冲区优化；完整文件哈希始终计算，不凭时间/名称推断未变。
-- 历史块“存在”与原备份去重语义相同，按哈希索引判断，不自动完整复核已有数据负载。备份后仍应 validate-only。损坏历史 JSON 会使备份失败而不是静默引用。
-- backup 遇到异常现在返回退出码 1（此前错误返回 0 已修正）。
+- ZIP 写入整次备份复用 1 MiB 缓冲，避免每个小块分配 1 MiB。
+- WAD 块复用可增长数组，只哈希/写入有效长度；超范围分段直接报错。
+- 完整文件 MD5 流及时释放。
+- backup 异常退出码由错误的 0 改为 1。
+- 原有性能统计和 `--no-stats` / `--stats-file` 保留。
 
-新增阶段/计数：backup.historyLookupInit、backup.reuseFileDefinition、history.manifestsScanned、matchingFileHashes、rejectedDefinitions、reusedFiles、reusedFileBytes、reusedChunkReferences。复用的块单独计入 history.reusedChunkReferences，不再执行原来的块哈希统计，因此 chunks.references 并非整个版本总引用量；比较新增 ZIP Entry 集合/字节和完整清单，不只比较该计数。
+文件完整 MD5、WAD 解析与块处理仍为简单两阶段，ZIP 格式、哈希、拆块定义不变。不引入线程调度、客户端整文件缓存或新增持久索引。
 
-allocation.zipWriteBufferBytes 和 explicitChunkArrayBytes 现在是实际新分配数组累计字节，复用不重复计数。PerformanceStatistics 自身和历史 JSON 解析也有分配，不能把显式计数当作全部 GC 分配。
+## 撤回的实验（代码已移除，不只是关闭默认值）
 
-## 当前实验
+| 实验 | 结果 | 决定 |
+|---|---|---|
+| 历史完整文件复用、全 JSON 扫描 | 5:35，比仅缓冲复用 5:27 慢 | 删除历史扫描与复用接口 |
+| 历史 JSON 字节位置索引 | 命中约 5:21，相比简单缓冲 5:27 只少约 7 秒，且非严格冷热对照 | 删除索引、失效机制和配置；收益不足以支持维护成本 |
+| 合并完整/块哈希并只回读新增块 | 同轮旧路径 5:19，合并 5:58、5:30 | revert，删除准备描述接口与零散回读路径 |
 
-源客户端：E:\temp\lol_test\layout_materialization_test\client，版本 16.22.836.1077。仅修改 H:\lol\repo - 副本，原 H:\lol\repo 不动。依赖检查确认保留版本不引用最后两次导入 ZIP 的块后，将两版本 data/patches/chunksinfo 移出仓库（非删除），info.json 留下原件；三轮从同一状态开始：旧版基线、缓冲复用但 --no-file-reuse、完整优化。每轮完整文件校验，再比新增块集合与长度以及 JSON SHA-256；最后还原副本原状态。系统缓存冷热和后台负载未控制，单次耗时不等于统计上可靠的倍数。
+保留方案第一次实测：原版 356.22 秒、缓冲复用 327.11 秒（约 -8.2%）；累计托管分配 67.60 GiB → 2.52 GiB，Gen2 GC 459 → 17。分配改善明确，耗时倍数仍受缓存/负载影响，不宣传成稳定性能保证。
 
-报告和独立程序：E:\temp\lol_test\backup_performance_test；版本原件：H:\lol\backup_benchmark_original_versions；三轮新增结果：H:\lol\backup_benchmark_run_results。异常时不自动删除或覆盖任何现存数据，保留状态与回退文件供检查。
+这些试验的提交历史和报告保留，不用失效功能继续堆叠默认路径。旧实验参数 `--no-file-reuse`、`--no-history-index`、`--no-combined-hash` 已移除，不要照搬旧基准脚本。副本中的旧 `.cache/history-files-v1.json` 是可丢弃缓存，当前代码不再读取，不影响 data/chunksinfo；本次不删除用户磁盘数据。
+
+## 已保留报告
+
+- E:\temp\lol_test\backup_performance_test：首次基线/缓冲/复用对照。
+- E:\temp\lol_test\backup_history_index_test：扫描/索引冷/索引热对照。
+- E:\temp\lol_test\backup_combined_hash_test：两遍/合并/重复对照。
+
+各轮均核对新增块集合与长度、版本清单/拆块清单 SHA-256，并对 633 个文件完整验证；成功后恢复 H:\lol\repo - 副本，未修改 H:\lol\repo。报告是历史结果，不代表当前已删除实验仍可调用。
+
+## 后续门槛
+
+不继续盲试新策略。若将来继续优化，需要独立基准、相同新增块集合、完整校验，并在多个重复/首次备份场景证明稳定收益。小收益高复杂度方案不保留。

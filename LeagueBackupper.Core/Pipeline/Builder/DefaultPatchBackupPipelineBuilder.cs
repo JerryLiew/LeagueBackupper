@@ -12,14 +12,12 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
     private string _patchDataFolder;
     private string _multiChunkFileInfoFolder;
     private readonly string _backupStorageFolder;
-    private readonly bool _reuseHistoricalFiles;
 
 
-    public DefaultPatchBackupPipelineBuilder(string gameClientFolder, string backupStorageFolder, bool reuseHistoricalFiles = true)
+    public DefaultPatchBackupPipelineBuilder(string gameClientFolder, string backupStorageFolder)
     {
         _gameClientFolder = gameClientFolder;
         _backupStorageFolder = backupStorageFolder;
-        _reuseHistoricalFiles = reuseHistoricalFiles;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
         _patchDataFolder = Path.Combine(backupStorageFolder, "data");
         _multiChunkFileInfoFolder = Path.Combine(backupStorageFolder, "chunksinfo");
@@ -39,8 +37,7 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
         PatchFileDataStorager dataStorager = new DefaultPathDataStorager(
             chunkDataStorager,
             chunkExistChecker,
-            patchMultiChunkFileInfoManager,
-            _reuseHistoricalFiles ? new JsonHistoricalFileLookup(_multiChunkFileInfoFolder) : null);
+            patchMultiChunkFileInfoManager);
         PatchBackupPipeline pipeline = new PatchBackupPipeline(
             clientDataProvider,
             patchManager,
