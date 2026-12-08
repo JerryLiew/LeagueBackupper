@@ -1,5 +1,11 @@
 # LeagueBackupper
 
+## 1.4.0 release
+
+ZIP remains the default format. The release focuses on measured ZIP extraction improvements, small backup allocation fixes, performance reports, and regression coverage. See `RELEASE-NOTES-1.4.0.md` for validation evidence and limitations. No repository migration is required.
+
+Build/package with Python 3.11+ and .NET 11 SDK: run `python build.py` from `F:\WorkSpace\C#\LeagueBackupper`. The default Windows x64 package requires .NET 11 Runtime. Local artifacts are written under `F:\WorkSpace\C#\LeagueBackupper\artifacts`; packaging never pushes or overwrites an existing package.
+
 A tool for backing up multiple versions of the League of Legends client with minimal disk footprint.
 
 ## How it works
@@ -63,10 +69,11 @@ Without `--experimental-pack`, Pack repositories are rejected rather than automa
 
 ## Known Issues
 
-- **Slow backup / extraction speed.** Due to the current implementation, backup and extraction operations are relatively slow. When working with a large repository, please be patient and allow the process to complete.
+- Restore startup still reads repository-wide indexes; total index memory can grow with the number of chunks. Data cache budgets do not cap total process memory. Large-scale 200–300 GiB growth performance has not been validated.
+- Backup is not transactionally committed; interrupted new backups may leave partial output. Keep original clients and independent backups until validation succeeds.
 
 ## ⚠️ Note
 
 Although this tool has been tested across many game versions, Riot Games may introduce changes in future updates that could cause the backup process to fail.
 
-**After backing up your game client, do not delete the original files first.** Run the `validate` command (or manually test the extracted client) before removing the original.
+**After backing up your game client, do not delete the original files first.** Run `extract --validate-only` (or manually test the extracted client) before removing the original.

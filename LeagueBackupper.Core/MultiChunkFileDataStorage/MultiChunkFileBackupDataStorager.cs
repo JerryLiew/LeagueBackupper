@@ -20,6 +20,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
     private readonly MD5 _md5;
     private List<MultiChunkFileInfo> _fileInfos = null!;
     private PatchInfo _curPatchInfo = null!;
+    private byte[] _chunkBuffer = Array.Empty<byte>();
 
     public DefaultPathDataStorager(
         ChunkDataStorager chunkDataStorager,
@@ -200,10 +201,15 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         measured.Seek(0, SeekOrigin.Begin);
         foreach (var (offset, len, kind) in dataBlockSegmentDef)
         {
+            if (len < 0 || len > int.MaxValue) throw new InvalidDataException("Unsupported WAD segment length.");
             int lenInt = (int)len;
-            byte[] data = new byte[lenInt];
-            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
-            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", lenInt);
+            if (_chunkBuffer.Length < lenInt)
+            {
+                _chunkBuffer = new byte[lenInt];
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", lenInt);
+            }
+            byte[] data = _chunkBuffer;
             int readTotal = 0;
             while (readTotal < lenInt)
             {

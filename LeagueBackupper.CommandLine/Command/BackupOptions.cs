@@ -57,7 +57,7 @@ public class ExtractOptions : BaseOptions
     // [Option("patch-folder", Required = false, HelpText = "The folder for storage patch.")]
     // public required string PatchFolder { get; set; }
 
-    [Option('r', "repo-folder for storing all backup data.")]
+    [Option('r', "repo-folder", Required = true, HelpText = "Repository root directory.")]
     public required string RepoFolder { get; set; }
 
     [Option('o', "output-folder", Required = false, HelpText = "The folder for extract to.")]

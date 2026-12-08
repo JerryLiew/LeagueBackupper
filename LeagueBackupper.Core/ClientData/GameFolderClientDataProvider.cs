@@ -96,9 +96,8 @@ public class GameFolderClientDataProvider : ClientDataProvider
 
     public override byte[] GetClientFileHash(string filename)
     {
-        FileStream fileStream = File.OpenRead(GetFileFullName(filename));
-        // Preserve existing stream ownership here; diagnostics must not also fix the leak.
-        Stream measured = PerformanceStatistics.Current?.Track(fileStream, "source.hash", GetFileFullName(filename), true) ?? fileStream;
+        using FileStream fileStream = File.OpenRead(GetFileFullName(filename));
+        using Stream measured = PerformanceStatistics.Current?.Track(fileStream, "source.hash", GetFileFullName(filename), true) ?? fileStream;
         byte[] fileHash = _md5.ComputeHash(measured);
         return fileHash;
     }

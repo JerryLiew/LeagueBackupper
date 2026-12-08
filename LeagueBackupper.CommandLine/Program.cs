@@ -100,7 +100,7 @@ int Backup(BackupOptions options)
         statistics?.Fail(e);
         Console.WriteLine(e.Message);
         Log.Error("Backup error:{0}", e);
-        return 0;
+        return 1;
     }   
 
     /*//not use cfg file.
