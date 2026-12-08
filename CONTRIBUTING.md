@@ -69,7 +69,7 @@ git.exe -C 'F:\WorkSpace\C#\LeagueBackupper' diff --check
 
 优先保留小而明显有效的改动。收益在波动内、回归其他场景、依赖昂贵扫描或维护成本过高时，回退实现及多余 API/开关。用 revert/后续提交保留历史，不修改实验数据来制造成功。
 
-参考 `BACKUP-PERFORMANCE.md` 的已否决实验，以及 `PERFORMANCE-DIAGNOSTICS.md` 的统计口径。主分支不一定含其他分支的一键优化文档/命令，先查树和 CLI。
+参考 `BACKUP-PERFORMANCE.md` 的已否决实验，以及 `PERFORMANCE-DIAGNOSTICS.md` 的统计口径。主分支已包含实验性分析/重排/一键优化命令，但旧发布标签可能不包含，先查当前树和 CLI；普通 ZIP 命令不得自动触发实验流程。
 
 ## 4. 版本与分支规则
 

@@ -41,12 +41,15 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions, AnalyzeLayoutOptions, MaterializeLayoutOptions, OptimizeRepositoryOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
         (MigratePackOptions opts) => MigratePack(opts),
         (BenchmarkPackOptions opts) => BenchmarkPack(opts),
+        (AnalyzeLayoutOptions opts) => AnalyzeLayout(opts),
+        (MaterializeLayoutOptions opts) => MaterializeLayout(opts),
+        (OptimizeRepositoryOptions opts) => OptimizeRepository(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -204,6 +207,69 @@ int MigratePack(MigratePackOptions options)
         Console.Error.WriteLine(exception);
         return 1;
     }
+}
+
+static int OptimizeRepository(OptimizeRepositoryOptions options)
+{
+    try
+    {
+        string destination = Path.GetFullPath(options.Destination);
+        string workspace = Path.GetFullPath(options.Workspace ?? destination + ".optimization");
+        var json = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+        };
+        LeagueBackupper.Core.Optimization.RepositoryOptimizationSettings? settings = null;
+        if (options.Config != null)
+            settings = JsonSerializer.Deserialize<LeagueBackupper.Core.Optimization.RepositoryOptimizationSettings>(File.ReadAllText(Path.GetFullPath(options.Config)), json)
+                ?? throw new InvalidDataException("Invalid configuration.");
+        if (options.NoStats || options.Selector != null)
+        {
+            settings ??= options.Resume
+                ? JsonSerializer.Deserialize<LeagueBackupper.Core.Optimization.RepositoryOptimizationSettings>(File.ReadAllText(Path.Combine(workspace, "settings.json")), json)!
+                : new();
+            if (options.NoStats) settings.PerformanceStatistics = false;
+            if (options.Selector != null) settings.Selector = options.Selector;
+        }
+        if (!Enum.TryParse<LeagueBackupper.Core.Optimization.OptimizationStage>(options.StopAfter, true, out var stage) || !Enum.IsDefined(stage))
+            throw new ArgumentException("stop-after must be analyze, select, materialize, verify, or publish.");
+        var state = new LeagueBackupper.Core.Optimization.RepositoryOptimizer().Run(options.Source, destination, workspace, settings,
+            new() { Resume = options.Resume, StopAfter = stage, Candidate = options.Candidate, DecisionFile = options.DecisionFile }, Console.WriteLine);
+        Console.WriteLine($"[optimize] Status: {state.Status}; workspace: {workspace}; destination: {destination}");
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+int MaterializeLayout(MaterializeLayoutOptions options)
+{
+    try
+    {
+        string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"layout_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
+        PackRepositoryMigration.EnsureSeparatePaths(options.Source, report);
+        PackRepositoryMigration.EnsureSeparatePaths(options.Destination, report);
+        if (Path.GetFullPath(options.Plan).Equals(report, StringComparison.OrdinalIgnoreCase)) throw new IOException("Report must not overwrite plan.");
+        options.StatsFile = report;
+        using var statistics = StartStatistics("materialize-layout", options, options.Source, options.Source, options.Destination, null);
+        try
+        {
+            LeagueBackupper.Core.Layout.RepositoryLayoutMaterializer.Run(options.Source, options.Plan, options.Destination, Console.WriteLine);
+            statistics?.Complete(); return 0;
+        }
+        catch (Exception exception) { statistics?.Fail(exception); throw; }
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+static int AnalyzeLayout(AnalyzeLayoutOptions options)
+{
+    try
+    {
+        LeagueBackupper.Core.Layout.RepositoryLayoutAnalyzer.Run(options.Repository, options.Reports, Console.WriteLine);
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
 
 static int BenchmarkPack(BenchmarkPackOptions options)

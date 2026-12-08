@@ -113,7 +113,7 @@ public static class PackRepositoryMigration
         }
     }
 
-    private sealed class SourceReadLocks : IDisposable
+    internal sealed class SourceReadLocks : IDisposable
     {
         private readonly List<FileStream> _handles = new();
         public SourceReadLocks(string source)
@@ -128,7 +128,7 @@ public static class PackRepositoryMigration
         public void Dispose() { foreach (var handle in _handles) handle.Dispose(); }
     }
 
-    private static Dictionary<string, string> Snapshot(string root)
+    internal static Dictionary<string, string> Snapshot(string root)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
@@ -145,7 +145,7 @@ public static class PackRepositoryMigration
         return result;
     }
 
-    private static void VerifyManifests(string root, Dictionary<string, long> entries)
+    internal static void VerifyManifests(string root, Dictionary<string, long> entries)
     {
         var info = JsonSerializer.Deserialize<RepoInfo>(File.ReadAllText(Path.Combine(root, "info.json")))
             ?? throw new InvalidDataException("Missing repository information.");

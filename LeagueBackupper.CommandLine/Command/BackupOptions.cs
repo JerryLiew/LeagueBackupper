@@ -92,6 +92,44 @@ public class BenchmarkPackOptions
     [Option("reports", Required = true)] public required string Reports { get; set; }
 }
 
+[Verb("analyze-layout", HelpText = "Read-only ZIP repository layout and restore-batch simulation; writes plans outside source.")]
+public class AnalyzeLayoutOptions
+{
+    [Option("repository", Required = true)] public required string Repository { get; set; }
+    [Option("reports", Required = true)] public required string Reports { get; set; }
+}
+
+[Verb("materialize-layout", HelpText = "Create a NEW verified reordered Pack repository from a ZIP source and layout plan; source is read-only.")]
+public class MaterializeLayoutOptions : BaseOptions
+{
+    [Option("source", Required = true)] public required string Source { get; set; }
+    [Option("plan", Required = true)] public required string Plan { get; set; }
+    [Option("destination", Required = true)] public required string Destination { get; set; }
+}
+
+[Verb("optimize-repository", HelpText = "Automatic copy-only ZIP repository optimization: analyze, select, materialize, verify ALL versions, publish NEW Pack repository.")]
+public class OptimizeRepositoryOptions
+{
+    [Option("source", Required = true)] public required string Source { get; set; }
+    [Option("destination", Required = true)] public required string Destination { get; set; }
+    [Option("workspace", HelpText = "New durable workspace on destination volume; default: <destination>.optimization.")]
+    public string? Workspace { get; set; }
+    [Option("config", HelpText = "JSON optimization settings; on resume omit to use saved settings.")]
+    public string? Config { get; set; }
+    [Option("selector", HelpText = "Selection strategy: balanced or minimum-ranges; configurable/injectable in Core.")]
+    public string? Selector { get; set; }
+    [Option("stop-after", Default = "publish", HelpText = "Pause after analyze/select/materialize/verify, or publish (default).")]
+    public required string StopAfter { get; set; }
+    [Option("resume", HelpText = "Continue an existing workspace at a completed stage boundary.")]
+    public bool Resume { get; set; }
+    [Option("candidate", HelpText = "Explicitly select a generated candidate (bypasses automatic scoring).")]
+    public string? Candidate { get; set; }
+    [Option("decision-file", HelpText = "External/manual/AI JSON decision naming Candidate and PlanSha256; cannot modify already committed selection.")]
+    public string? DecisionFile { get; set; }
+    [Option("no-stats", HelpText = "Disable optional performance reports; workflow state, decisions and validation results remain.")]
+    public bool NoStats { get; set; }
+}
+
 public class UpdateCheckOption
 {
     [Option('r', Required = true, HelpText = "repo-folder for storing all backup data.")]

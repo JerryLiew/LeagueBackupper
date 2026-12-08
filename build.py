@@ -49,8 +49,20 @@ def smoke(exe):
         if failure.returncode != 1:
             raise RuntimeError('Backup errors must return exit code 1')
         help_result = subprocess.run([str(exe), '--help'], cwd=work, capture_output=True, text=True, encoding='utf-8', errors='replace')
-        if 'optimize-repository' in help_result.stdout or 'analyze-layout' in help_result.stdout:
-            raise RuntimeError('Unreleased layout commands leaked into stable package')
+        help_text = help_result.stdout + help_result.stderr
+        for command in ['optimize-repository', 'analyze-layout', 'materialize-layout']:
+            if command not in help_text:
+                raise RuntimeError('Explicit experimental command missing: ' + command)
+        if (repo / 'pack-format.json').exists() or list(repo.glob('*.incomplete-*')):
+            raise RuntimeError('Ordinary ZIP commands unexpectedly created Pack artifacts')
+        # Experiment commands may exist, but Pack extraction requires explicit opt-in.
+        pack = work / 'pack-gate'
+        pack.mkdir()
+        (pack / 'pack-format.json').write_text('{"Format":"LeagueBackupper.Pack","Version":1}', encoding='utf-8')
+        rejected = subprocess.run([str(exe), 'extract', '-r', str(pack), '-v', version,
+                                   '--validate-only', '--cache-gib', '0', '--no-stats'], cwd=work)
+        if rejected.returncode != 1:
+            raise RuntimeError('Pack must remain disabled without --experimental-pack')
 
 
 def main():
@@ -82,7 +94,8 @@ def main():
             command.extend(['--self-contained', 'false'])
         run(command)
         smoke(staging / 'LeagueBackupper.CommandLine.exe')
-        for document in ['README.md', 'RELEASE-NOTES-1.4.0.md', 'PERFORMANCE-DIAGNOSTICS.md', 'PACK-FORMAT.md', 'BACKUP-PERFORMANCE.md']:
+        for document in ['README.md', 'RELEASE-NOTES-1.4.0.md', 'PERFORMANCE-DIAGNOSTICS.md', 'PACK-FORMAT.md', 'BACKUP-PERFORMANCE.md',
+                         'REPOSITORY-OPTIMIZER.md', 'LAYOUT-EXPERIMENT.md', 'optimize-settings.example.json']:
             shutil.copy2(ROOT / document, staging / document)
         commit = subprocess.check_output(['git.exe', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
         dirty = bool(subprocess.check_output(['git.exe', '-C', str(ROOT), 'status', '--porcelain'], text=True).strip())
