@@ -23,6 +23,8 @@
 
 ## 本地发布包
 
+构建审计仍报告辅助/测试依赖中的 Newtonsoft.Json 10.0.3、BouncyCastle.Cryptography 2.2.1 安全告警，以及部分既有空值告警；未在本次收敛发布中批量升级依赖。这不等于“全依赖安全审计通过”，这些测试/Utility 依赖不在 CLI 发布依赖链中；应按后续独立维护项处理。
+
 默认 win-x64 framework-dependent：需要 .NET 11 Runtime，不是 .NET Framework。开发构建需要 .NET 11 SDK。没有在本次版本中变更目标框架。包目录包含程序全部依赖、说明、release-manifest.json；ZIP 旁提供 SHA-256。
 
 从 F:\WorkSpace\C#\LeagueBackupper 执行 `python build.py` 会构建、运行安全测试、publish、对实际发布程序做备份/两种缓存还原/校验/失败退出码/统计开关测试，再生成 artifacts 下的 ZIP。旧的外部目录重命名测试被明确排除。不会自动提交、打标签、推送或覆盖既有版本包。
