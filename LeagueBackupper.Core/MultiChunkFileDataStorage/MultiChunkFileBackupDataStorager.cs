@@ -20,24 +20,73 @@ public class DefaultPathDataStorager : PatchFileDataStorager
     private readonly MD5 _md5;
     private List<MultiChunkFileInfo> _fileInfos = null!;
     private PatchInfo _curPatchInfo = null!;
+    private byte[] _chunkBuffer = Array.Empty<byte>();
+    private readonly IHistoricalFileLookup? _history;
+    private readonly Dictionary<string, MultiChunkFileInfo> _validatedReuse = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _rejectedReuse = new(StringComparer.Ordinal);
 
     public DefaultPathDataStorager(
         ChunkDataStorager chunkDataStorager,
         ChunkExistChecker chunkExistChecker,
-        PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager)
+        PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager, IHistoricalFileLookup? history = null)
     {
         _md5 = MD5.Create();
         _chunkDataStorager = chunkDataStorager;
         _chunkExistChecker = chunkExistChecker;
         _patchMultiChunkFileInfoManager = patchMultiChunkFileInfoManager;
+        _history = history;
     }
 
     public override void Init(PatchInfo patchInfo)
     {
         _curPatchInfo = patchInfo;
         _chunkExistChecker.Init(patchInfo);
+        _history?.Init(patchInfo);
+        _validatedReuse.Clear(); _rejectedReuse.Clear();
         _chunkDataStorager.Init(patchInfo.PatchVersion);
         _fileInfos = new();
+    }
+
+    public override bool TryReusePatchFile(PatchFileInfo file)
+    {
+        if (_history == null) return false;
+        using var timing = PerformanceStatistics.Current?.Measure("backup.reuseFileDefinition");
+        if (!_validatedReuse.TryGetValue(file.Hash, out var definition))
+        {
+            if (_rejectedReuse.Contains(file.Hash) || !_history.TryGet(file.Hash, out definition) || definition == null)
+                return false;
+            bool valid = definition.Length == file.Length && definition.FileHash == file.Hash && definition.Chunks != null;
+            long total = 0;
+            if (valid)
+            {
+                foreach (var chunk in definition.Chunks!)
+                {
+                    if (chunk.Length < 0 || chunk.Length > file.Length - total || chunk.Offset != total ||
+                        string.IsNullOrEmpty(chunk.Hash) || !_chunkExistChecker.Check(chunk.Hash))
+                    { valid = false; break; }
+                    total += chunk.Length;
+                }
+                valid &= total == file.Length;
+            }
+            if (!valid)
+            {
+                _rejectedReuse.Add(file.Hash);
+                PerformanceStatistics.Current?.Add("history.rejectedDefinitions");
+                return false;
+            }
+            _validatedReuse.Add(file.Hash, definition);
+        }
+        if (definition.Length != file.Length) return false;
+        // Keep a complete definition in this version; never reference another JSON's lifetime.
+        _fileInfos.Add(new MultiChunkFileInfo
+        {
+            FileHash = file.Hash, Length = file.Length,
+            Chunks = definition.Chunks!.Select(c => new ChunkInfo { Hash = c.Hash, Length = c.Length, Offset = c.Offset }).ToList()
+        });
+        PerformanceStatistics.Current?.Add("history.reusedFiles");
+        PerformanceStatistics.Current?.Add("history.reusedFileBytes", file.Length);
+        PerformanceStatistics.Current?.Add("history.reusedChunkReferences", definition.Chunks.Count);
+        return true;
     }
 
     public override void WritePatchFile(PatchFileInfo pf, Stream clientFileStream)
@@ -200,10 +249,15 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         measured.Seek(0, SeekOrigin.Begin);
         foreach (var (offset, len, kind) in dataBlockSegmentDef)
         {
+            if (len < 0 || len > int.MaxValue) throw new InvalidDataException("Unsupported WAD segment length.");
             int lenInt = (int)len;
-            byte[] data = new byte[lenInt];
-            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
-            PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", lenInt);
+            if (_chunkBuffer.Length < lenInt)
+            {
+                _chunkBuffer = new byte[lenInt];
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", lenInt);
+            }
+            byte[] data = _chunkBuffer;
             int readTotal = 0;
             while (readTotal < lenInt)
             {

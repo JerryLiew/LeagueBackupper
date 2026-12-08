@@ -87,7 +87,8 @@ int Backup(BackupOptions options)
 
         Shared.LoadRepoInfo(options.RepoFolder);
         PatchBackupPipelineBuilder
-            builder = new DefaultPatchBackupPipelineBuilder(options.GameFolder, options.RepoFolder);
+            builder = new DefaultPatchBackupPipelineBuilder(options.GameFolder, options.RepoFolder, !options.NoFileReuse);
+        if (statistics != null) statistics.Report.Context["historicalFileReuse"] = (!options.NoFileReuse).ToString();
         var backupPipeline = builder.Build();
         backupPipeline.ClientVersionFetched += s =>
         {
@@ -103,7 +104,7 @@ int Backup(BackupOptions options)
         statistics?.Fail(e);
         Console.WriteLine(e.Message);
         Log.Error("Backup error:{0}", e);
-        return 0;
+        return 1;
     }   
 
     /*//not use cfg file.

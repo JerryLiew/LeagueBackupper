@@ -10,6 +10,7 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
     private string? _zipPath;
     private Stream? _zipStream;
     private readonly string _rootFolder;
+    private byte[]? _writeBuffer;
 
     public ZipChunkDataStorager(string rootFolder)
     {
@@ -33,9 +34,13 @@ public class ZipChunkDataStorager : ChunkDataStorager, IDisposable
     {
         using var timing = PerformanceStatistics.Current?.Measure("backup.zipEntryWrite");
         PerformanceStatistics.Current?.Add("zip.entriesCreated");
-        PerformanceStatistics.Current?.Add("allocation.zipWriteBuffers");
-        PerformanceStatistics.Current?.Add("allocation.zipWriteBufferBytes", 1024 * 1024);
-        byte[] buffer = new byte[1024 * 1024];
+        if (_writeBuffer == null)
+        {
+            _writeBuffer = new byte[1024 * 1024];
+            PerformanceStatistics.Current?.Add("allocation.zipWriteBuffers");
+            PerformanceStatistics.Current?.Add("allocation.zipWriteBufferBytes", _writeBuffer.Length);
+        }
+        byte[] buffer = _writeBuffer;
         // string hashString = Utils.GetHashString(hash);
         ZipArchiveEntry entry = _zipArchive.CreateEntry(hash, CompressionLevel.NoCompression);
         using Stream entryStream = entry.Open();

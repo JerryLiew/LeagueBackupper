@@ -64,8 +64,11 @@ public class PatchBackupPipeline
         {
             using var fileStatistics = PerformanceStatistics.Current?.File("backup:" + vf.Filename, vf.Length);
             Log.Info($"Processing file:{vf.Filename} len:{vf.Length} hash:{vf.Hash}");
-            using Stream fileStream = _clientDataProvider.GetClientFileStream(vf.Filename);
-            _patchFileDataStorager.WritePatchFile(vf, fileStream);
+            if (!_patchFileDataStorager.TryReusePatchFile(vf))
+            {
+                using Stream fileStream = _clientDataProvider.GetClientFileStream(vf.Filename);
+                _patchFileDataStorager.WritePatchFile(vf, fileStream);
+            }
             PerformanceStatistics.Current?.Add("files.completed");
             PerformanceStatistics.Current?.Add("files.completedBytes", vf.Length);
         }

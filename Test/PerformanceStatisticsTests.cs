@@ -88,7 +88,7 @@ public class PerformanceStatisticsTests
             Assert.AreEqual(3L, session.Count("chunks.references"));
             Assert.AreEqual(2L, session.Count("chunks.new"));
             Assert.AreEqual(1L, session.Count("chunks.reused"));
-            Assert.AreEqual(2L * 1024 * 1024, session.Count("allocation.zipWriteBufferBytes"));
+            Assert.AreEqual(1024L * 1024, session.Count("allocation.zipWriteBufferBytes"));
             Assert.IsTrue(session.Report.Streams.Values.Any(io => io.Category == "zip.write" && io.WriteBytes > 0));
             session.Complete();
         }

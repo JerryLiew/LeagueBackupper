@@ -17,6 +17,9 @@ public abstract class BaseOptions
 [Verb("backup", HelpText = "back up a league client patch.")]
 public partial class BackupOptions : BaseOptions
 {
+    [Option("no-file-reuse", HelpText = "Disable complete-file historical definition reuse for backup comparisons; full input hashes are always computed.")]
+    public bool NoFileReuse { get; set; }
+
     [Option('g', "game-folder", Required = false,
         HelpText = "The game folder which contains game client you want to backup.")]
     public required string GameFolder { get; set; }
