@@ -1,5 +1,9 @@
 # LeagueBackupper
 
+## For developers and AI coding agents
+
+**Before working in this repository, read [AGENTS.md](AGENTS.md), then [CONTRIBUTING.md](CONTRIBUTING.md).** These documents define repository safety, compatibility, performance acceptance/rollback, testing, and RC/stable release rules. They are the persistent handoff instructions; do not rely on a previous chat session.
+
 ## 1.4.0 headline: dramatically faster ZIP extraction
 
 **Major ZIP extraction speedup — no repository conversion or reorganization required.** In our same-version, 33.61 GiB client test, the ZIP restore path improved from **47m01s to 10m38s with an 8 GiB payload cache**: approximately **4.42× the throughput and 77% less elapsed time**. With the default 4 GiB cache, that test took 12m40s. These are the ZIP improvements included in this release, not experimental Pack/reordering results.
