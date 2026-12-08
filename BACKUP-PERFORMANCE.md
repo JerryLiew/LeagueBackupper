@@ -19,13 +19,3 @@ allocation.zipWriteBufferBytes 和 explicitChunkArrayBytes 现在是实际新分
 源客户端：E:\temp\lol_test\layout_materialization_test\client，版本 16.22.836.1077。仅修改 H:\lol\repo - 副本，原 H:\lol\repo 不动。依赖检查确认保留版本不引用最后两次导入 ZIP 的块后，将两版本 data/patches/chunksinfo 移出仓库（非删除），info.json 留下原件；三轮从同一状态开始：旧版基线、缓冲复用但 --no-file-reuse、完整优化。每轮完整文件校验，再比新增块集合与长度以及 JSON SHA-256；最后还原副本原状态。系统缓存冷热和后台负载未控制，单次耗时不等于统计上可靠的倍数。
 
 报告和独立程序：E:\temp\lol_test\backup_performance_test；版本原件：H:\lol\backup_benchmark_original_versions；三轮新增结果：H:\lol\backup_benchmark_run_results。异常时不自动删除或覆盖任何现存数据，保留状态与回退文件供检查。
-
-## 第二轮：可重建的历史文件位置索引
-
-默认历史查询现在使用 `.cache/history-files-v1.json`，该文件不属于备份权威数据，可删除重建（放在仓库根的独立缓存子目录，不会被 data/chunksinfo 扫描器误读）。索引保存完整文件哈希 → 历史 JSON 文件名、UTF-8 对象偏移和字节长度，不复制全部块清单。
-
-每次初始化以只读共享句柄锁住历史清单，计算所有清单 SHA-256；缓存负载也有 SHA-256。内容变化、删除、缓存损坏会完整重建；仅新增历史清单时增量索引新增文件。匹配项只读取对应对象并核对 FileHash；后续仍校验连续块偏移、总长度及引用块存在。文件 JSON 的大括号/字符串不能靠文本查找定位，构建使用 Utf8JsonReader 解析整个数组（忽略非目标字段但检查 JSON 语法），支持 UTF-8 BOM。索引不是抵御恶意篡改的签名，也不代替已有数据块完整性检查。
-
-`--no-history-index` 回退旧全量 JSON 反序列化扫描；`--no-file-reuse` 禁用整个文件复用。首次构建成本计入备份；后续仍需读历史 JSON 字节做 SHA-256，并不是零 I/O。缓存写入失败不影响本次已构建内存索引，报告 history.indexWriteFailures；其他异常不会悄悄当作备份成功。计数包含 history.indexHits/Misses/IncrementalUpdates/BuiltManifests/ValidatedManifestBytes/DefinitionBytes，阶段为 backup.historyIndexSourceValidation/Build/ReadDefinitions。
-
-实验脚本：E:\temp\lol_test\backup_history_index_test\run-test.py。使用相同副本准备状态运行 scan、index-cold、index-warm，每轮完整文件校验，比较旧基线新增 Entry 集合及 JSON SHA-256，最终移回原件恢复副本；原件/生成数据留在 H:\lol\backup_history_index_results，根缓存保留供后续失效重建。准备阶段用 Python 读取引用清单，不计入备份计时。

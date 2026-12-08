@@ -87,9 +87,8 @@ int Backup(BackupOptions options)
 
         Shared.LoadRepoInfo(options.RepoFolder);
         PatchBackupPipelineBuilder
-            builder = new DefaultPatchBackupPipelineBuilder(options.GameFolder, options.RepoFolder, !options.NoFileReuse, !options.NoHistoryIndex);
+            builder = new DefaultPatchBackupPipelineBuilder(options.GameFolder, options.RepoFolder, !options.NoFileReuse);
         if (statistics != null) statistics.Report.Context["historicalFileReuse"] = (!options.NoFileReuse).ToString();
-        if (statistics != null) statistics.Report.Context["historicalFileIndex"] = (!options.NoHistoryIndex && !options.NoFileReuse).ToString();
         var backupPipeline = builder.Build();
         backupPipeline.ClientVersionFetched += s =>
         {

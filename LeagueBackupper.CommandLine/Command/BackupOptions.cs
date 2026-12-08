@@ -17,9 +17,6 @@ public abstract class BaseOptions
 [Verb("backup", HelpText = "back up a league client patch.")]
 public partial class BackupOptions : BaseOptions
 {
-    [Option("no-history-index", HelpText = "Use the previous full historical JSON scan instead of the rebuildable file-location index.")]
-    public bool NoHistoryIndex { get; set; }
-
     [Option("no-file-reuse", HelpText = "Disable complete-file historical definition reuse for backup comparisons; full input hashes are always computed.")]
     public bool NoFileReuse { get; set; }
 
