@@ -9,6 +9,7 @@ using LeagueBackupper.Core;
 using LeagueBackupper.Core.Extract;
 using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.Pipeline;
+using LeagueBackupper.Core.Verification;
 using LeagueBackupper.Core.Pack;
 using Serilog;
 
@@ -41,7 +42,9 @@ foreach (var s in args)
 // Shared.RepoInfo.PatcheVersions.Add("12.23.467.456");
 // Shared.SaveRepoInfo();
 
-int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions, AnalyzeLayoutOptions, MaterializeLayoutOptions, OptimizeRepositoryOptions>(args)
+int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions,
+        AnalyzeLayoutOptions, MaterializeLayoutOptions, OptimizeRepositoryOptions, VerifyPackOptions,
+        VerifyRepositoryOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
@@ -50,6 +53,8 @@ int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePa
         (AnalyzeLayoutOptions opts) => AnalyzeLayout(opts),
         (MaterializeLayoutOptions opts) => MaterializeLayout(opts),
         (OptimizeRepositoryOptions opts) => OptimizeRepository(opts),
+        (VerifyPackOptions opts) => VerifyPack(opts),
+        (VerifyRepositoryOptions opts) => VerifyRepository(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -76,7 +81,7 @@ int Backup(BackupOptions options)
             Log.Information($"InfoFile {infoFile} does not exist");
             Log.Information("Empty repository, initializing...");
             RepoInfo repoInfo = new RepoInfo();
-            repoInfo.Version = RepoUpdater.GetCurVersion().ToString();
+            repoInfo.Version = RepoInfo.CurrentFormatVersion;
             string serialize = JsonSerializer.Serialize(repoInfo);
             File.WriteAllText(infoFile, serialize);
 
@@ -132,6 +137,7 @@ int Extract(ExtractOptions options)
         null, options.RepoFolder, options.OutputFolder, options.PatchVersion);
     try
     {
+        Shared.EnsureSupportedVersion(options.RepoFolder);
         if (options.CacheGiB < 0 || options.CacheGiB > 64)
             throw new ArgumentOutOfRangeException(nameof(options.CacheGiB), "cache-gib must be between 0 and 64.");
         if (options.PackGapKiB < 0 || options.PackGapKiB > 4096)
@@ -188,6 +194,7 @@ int Extract(ExtractOptions options)
 
 int MigratePack(MigratePackOptions options)
 {
+    Shared.EnsureSupportedVersion(options.Source);
     // Validate BEFORE creating diagnostics: a stats path inside source must never write there.
     PackRepositoryMigration.EnsureSeparatePaths(options.Source, options.Destination);
     string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"migration_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
@@ -213,6 +220,7 @@ static int OptimizeRepository(OptimizeRepositoryOptions options)
 {
     try
     {
+        Shared.EnsureSupportedVersion(options.Source);
         string destination = Path.GetFullPath(options.Destination);
         string workspace = Path.GetFullPath(options.Workspace ?? destination + ".optimization");
         var json = new JsonSerializerOptions
@@ -246,6 +254,7 @@ int MaterializeLayout(MaterializeLayoutOptions options)
 {
     try
     {
+        Shared.EnsureSupportedVersion(options.Source);
         string report = Path.GetFullPath(options.StatsFile ?? Path.Combine("logs", $"layout_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.json"));
         PackRepositoryMigration.EnsureSeparatePaths(options.Source, report);
         PackRepositoryMigration.EnsureSeparatePaths(options.Destination, report);
@@ -266,6 +275,7 @@ static int AnalyzeLayout(AnalyzeLayoutOptions options)
 {
     try
     {
+        Shared.EnsureSupportedVersion(options.Repository);
         LeagueBackupper.Core.Layout.RepositoryLayoutAnalyzer.Run(options.Repository, options.Reports, Console.WriteLine);
         return 0;
     }
@@ -276,10 +286,52 @@ static int BenchmarkPack(BenchmarkPackOptions options)
 {
     try
     {
+        Shared.EnsureSupportedVersion(options.ZipRepository);
+        Shared.EnsureSupportedVersion(options.PackRepository);
         PackReadBenchmark.Run(options.ZipRepository, options.PackRepository, options.Version, options.Reports);
         return 0;
     }
     catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(VerifyPackOptions))]
+static int VerifyPack(VerifyPackOptions options)
+{
+    try
+    {
+        var report = PackIntegrityVerifier.VerifyPath(options.Path, options.Recursive, options.VerifyPayload,
+            new Progress<string>(Console.WriteLine));
+        PrintVerificationReport(report);
+        return report.Success ? 0 : 1;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(VerifyRepositoryOptions))]
+static int VerifyRepository(VerifyRepositoryOptions options)
+{
+    try
+    {
+        Shared.EnsureSupportedVersion(options.Repository);
+        var checks = new IRepositoryVerificationCheck[] { new PackRepositoryVerificationCheck(options.VerifyPayload) };
+        var report = new RepositoryVerifier(checks).Verify(options.Repository, new Progress<string>(Console.WriteLine));
+        PrintVerificationReport(report);
+        return report.Success ? 0 : 1;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+static void PrintVerificationReport(VerificationReport report)
+{
+    Console.WriteLine($"[verify] {report.Scope}: {(report.Success ? "OK" : "FAILED")}");
+    foreach (var pair in report.Summary.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+    {
+        Console.WriteLine($"  {pair.Key}: {pair.Value}");
+    }
+    foreach (var issue in report.Issues)
+    {
+        Console.WriteLine($"  [{issue.Check}] {issue.Target}: {issue.Message}");
+    }
 }
 
 static PerformanceStatistics? StartStatistics(string operation, BaseOptions options, string? source,

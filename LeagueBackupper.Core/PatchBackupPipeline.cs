@@ -74,7 +74,16 @@ public class PatchBackupPipeline
             _patchFileDataStorager.Complete();
         using var metadataStatistics = PerformanceStatistics.Current?.Measure("backup.recordMetadata");
         _patchManager.RecordPatch(patchInfo);
-        Shared.RepoInfo.PatchVersions.Add(clientVersion);
+        var orderedVersions = Shared.RepoInfo.PatchVersions ?? new List<string>();
+        var dependencies = _patchFileDataStorager.DependencyVersions
+            .Where(version => !string.Equals(version, clientVersion, StringComparison.Ordinal) &&
+                              orderedVersions.Contains(version, StringComparer.Ordinal))
+            .OrderBy(version => orderedVersions.IndexOf(version))
+            .ToList();
+        Shared.RepoInfo.PatchDependencies ??= new Dictionary<string, List<string>>();
+        Shared.RepoInfo.PatchDependencies[clientVersion] = dependencies;
+        orderedVersions.Add(clientVersion);
+        Shared.RepoInfo.PatchVersions = orderedVersions;
         Shared.SaveRepoInfo();
         Log.Info($"Backup Finished.TimeCost:{_timeCounter.Elapsed:mm\\mss\\s}");
     }

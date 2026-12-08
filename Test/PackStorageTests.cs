@@ -6,6 +6,7 @@ using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.Pack;
 using LeagueBackupper.Core.Pipeline;
+using LeagueBackupper.Core.Verification;
 using LeagueBackupper.Core.Structure;
 
 namespace Test;
@@ -232,5 +233,95 @@ public class PackStorageTests
         Assert.IsFalse(Directory.Exists(destination));
         CollectionAssert.AreEqual(before, File.ReadAllBytes(Path.Combine(source, "data", "test.zip")));
         Assert.AreEqual(1, Directory.GetDirectories(_root, "destination.incomplete-*").Length);
+    }
+
+    [TestMethod]
+    public void VerifyPackPathDefaultsToStructureOnlyAndCanVerifyPayload()
+    {
+        string good = CreatePack([1, 2, 3]);
+        var report = PackIntegrityVerifier.VerifyPath(good);
+        Assert.IsTrue(report.Success);
+        Assert.AreEqual("1", report.Summary["packFiles"]);
+        Assert.AreEqual("1", report.Summary["indexedChunks"]);
+        Assert.AreEqual("structure-only", report.Summary["payloadVerification"]);
+
+        byte[] bytes = File.ReadAllBytes(good);
+        bytes[16] ^= 1;
+        string bad = Path.Combine(_root, "payload-corrupt.lbp");
+        File.WriteAllBytes(bad, bytes);
+
+        var structureOnly = PackIntegrityVerifier.VerifyPath(bad);
+        Assert.IsTrue(structureOnly.Success);
+        Assert.AreEqual("structure-only", structureOnly.Summary["payloadVerification"]);
+
+        var strict = PackIntegrityVerifier.VerifyPath(bad, verifyPayloads: true);
+        Assert.IsFalse(strict.Success);
+        Assert.AreEqual(1, strict.Issues.Count);
+        Assert.AreEqual("full-md5", strict.Summary["payloadVerification"]);
+    }
+
+    [TestMethod]
+    public void VerifyPackDirectoryChecksAllFilesAndReportsDuplicates()
+    {
+        string directory = Path.Combine(_root, "packs");
+        Directory.CreateDirectory(directory);
+        WritePackAt(Path.Combine(directory, "a.lbp"), [1, 2, 3]);
+        WritePackAt(Path.Combine(directory, "b.lbp"), [4, 5]);
+
+        var good = PackIntegrityVerifier.VerifyDirectory(directory);
+        Assert.IsTrue(good.Success);
+        Assert.AreEqual("2", good.Summary["packFiles"]);
+        Assert.AreEqual("structure-only", good.Summary["payloadVerification"]);
+
+        WritePackAt(Path.Combine(directory, "duplicate.lbp"), [1, 2, 3]);
+        var duplicate = PackIntegrityVerifier.VerifyDirectory(directory);
+        Assert.IsFalse(duplicate.Success);
+        StringAssert.Contains(duplicate.Issues.Single().Message, "Duplicate chunk");
+    }
+
+    [TestMethod]
+    public void RepositoryVerificationRunsPackCheckAndSupportsExtraChecks()
+    {
+        string repository = Path.Combine(_root, "pack-repository");
+        Directory.CreateDirectory(Path.Combine(repository, "data"));
+        File.WriteAllText(Path.Combine(repository, "info.json"),
+            JsonSerializer.Serialize(new RepoInfo { Version = RepoInfo.CurrentFormatVersion, PatchVersions = new() }));
+        File.WriteAllText(Path.Combine(repository, PackRepositoryMigration.MarkerName),
+            JsonSerializer.Serialize(new { Format = "LeagueBackupper.Pack", Version = 1 }));
+        WritePackAt(Path.Combine(repository, "data", "one.lbp"), [1, 2, 3]);
+
+        var report = new RepositoryVerifier().Verify(repository);
+        Assert.IsTrue(report.Success);
+        Assert.AreEqual("1", report.Summary["pack.packFiles"]);
+
+        var extended = new RepositoryVerifier(new IRepositoryVerificationCheck[]
+        {
+            new PackRepositoryVerificationCheck(),
+            new FailingVerificationCheck()
+        }).Verify(repository);
+        Assert.IsFalse(extended.Success);
+        Assert.AreEqual(1, extended.Issues.Count(issue => issue.Check == "fake"));
+        Assert.IsFalse(new RepositoryVerifier().Verify(_root).Success);
+    }
+
+    private string WritePackAt(string path, params byte[][] payloads)
+    {
+        using var writer = new PackFileWriter(path);
+        foreach (byte[] data in payloads)
+        {
+            using var input = new MemoryStream(data);
+            writer.Add(Hash(data), data.Length, input);
+        }
+        writer.Complete();
+        return path;
+    }
+
+    private sealed class FailingVerificationCheck : IRepositoryVerificationCheck
+    {
+        public string Name => "fake";
+
+        public VerificationReport Verify(string repository, IProgress<string>? progress = null) =>
+            new("repository", new[] { new VerificationIssue(Name, repository, "injected failure") },
+                new Dictionary<string, string>(StringComparer.Ordinal));
     }
 }

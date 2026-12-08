@@ -6,6 +6,7 @@ namespace LeagueBackupper.Core.MultiChunkFileDataStorage;
 
 public class JsonChunkExistChecker : ChunkExistChecker
 {
+    private static readonly IReadOnlySet<string> NoDependencies = new HashSet<string>();
     private Dictionary<string, ChunkInfoCacheData> _cache = new();
     private string _jsonFilePath = string.Empty;
     private readonly string _rootFolder;
@@ -15,6 +16,8 @@ public class JsonChunkExistChecker : ChunkExistChecker
     {
         _rootFolder = rootFolder;
     }
+
+    public override IReadOnlySet<string> DependencyVersions => NoDependencies;
 
     public override void Init(PatchInfo patchInfo)
     {

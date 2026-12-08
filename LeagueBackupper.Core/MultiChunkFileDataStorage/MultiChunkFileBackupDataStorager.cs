@@ -33,6 +33,8 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         _patchMultiChunkFileInfoManager = patchMultiChunkFileInfoManager;
     }
 
+    public override IReadOnlySet<string> DependencyVersions => _chunkExistChecker.DependencyVersions;
+
     public override void Init(PatchInfo patchInfo)
     {
         _curPatchInfo = patchInfo;

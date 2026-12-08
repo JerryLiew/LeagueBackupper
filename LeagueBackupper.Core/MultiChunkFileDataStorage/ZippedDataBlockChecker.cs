@@ -8,8 +8,12 @@ namespace LeagueBackupper.Core.MultiChunkFileDataStorage;
 
 public class ZippedDataBlockChecker : ChunkExistChecker
 {
-    private HashSet<string> _hashSet = new();
-    private List<string> _zipFiles = new();
+    private readonly HashSet<string> _hashSet = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _chunkSourceVersion = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _dependencyVersions = new(StringComparer.Ordinal);
+    private readonly List<string> _zipFiles = new();
+
+    public override IReadOnlySet<string> DependencyVersions => _dependencyVersions;
 
     public ZippedDataBlockChecker WithZipFilesFolder(string folder)
     {
@@ -20,7 +24,7 @@ public class ZippedDataBlockChecker : ChunkExistChecker
 
         DirectoryInfo di = new DirectoryInfo(folder);
         IEnumerable<FileInfo> enumerateFiles = di.EnumerateFiles();
-        foreach (var fi in enumerateFiles)
+        foreach (var fi in enumerateFiles.OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase))
         {
             _zipFiles.Add(fi.FullName);
         }
@@ -36,9 +40,13 @@ public class ZippedDataBlockChecker : ChunkExistChecker
 
     public override void Init(PatchInfo patchInfo)
     {
+        _hashSet.Clear();
+        _chunkSourceVersion.Clear();
+        _dependencyVersions.Clear();
         using var timing = PerformanceStatistics.Current?.Measure("backup.scanExistingZipDirectories");
         foreach (var zipFile in _zipFiles)
         {
+            string sourceVersion = Path.GetFileNameWithoutExtension(zipFile);
             using Stream fileStream = PerformanceStatistics.Current is { } statistics
                 ? statistics.Track(File.OpenRead(zipFile), "zip.scan.backup", zipFile)
                 : File.OpenRead(zipFile);
@@ -48,7 +56,10 @@ public class ZippedDataBlockChecker : ChunkExistChecker
             {
                 PerformanceStatistics.Current?.Observe("repository.entries", entry.Length);
                 string entryName = entry.Name;
-                bool add = _hashSet.Add(entryName);
+                if (_hashSet.Add(entryName))
+                {
+                    _chunkSourceVersion[entryName] = sourceVersion;
+                }
             }
             PerformanceStatistics.Current?.Add("repository.zipFilesScanned");
             PerformanceStatistics.Current?.Add("repository.zipFileBytes", new FileInfo(zipFile).Length);
@@ -59,6 +70,11 @@ public class ZippedDataBlockChecker : ChunkExistChecker
     public override bool Check(string hash)
     {
         bool exists = _hashSet.Contains(hash);
+        if (exists && _chunkSourceVersion.TryGetValue(hash, out var sourceVersion) &&
+            !string.IsNullOrEmpty(sourceVersion))
+        {
+            _dependencyVersions.Add(sourceVersion);
+        }
         PerformanceStatistics.Current?.Add(exists ? "dedup.hits" : "dedup.misses");
         return exists;
     }

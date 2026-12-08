@@ -130,6 +130,29 @@ public class OptimizeRepositoryOptions
     public bool NoStats { get; set; }
 }
 
+[Verb("verify-pack", HelpText = "Verify one Pack file or all Pack files in a directory: structure and index by default.")]
+public class VerifyPackOptions
+{
+    [Option('p', "path", Required = true, HelpText = "A .lbp file or a directory containing Pack files.")]
+    public required string Path { get; set; }
+
+    [Option("recursive", HelpText = "Include nested directories when Path is a directory.")]
+    public bool Recursive { get; set; }
+
+    [Option("verify-payload", HelpText = "Also recompute MD5 for every chunk. Much slower.")]
+    public bool VerifyPayload { get; set; }
+}
+
+[Verb("verify-repository", HelpText = "Verify repository integrity; currently runs all Pack checks and supports additional checks.")]
+public class VerifyRepositoryOptions
+{
+    [Option('r', "repository", Required = true, HelpText = "Repository root directory.")]
+    public required string Repository { get; set; }
+
+    [Option("verify-payload", HelpText = "Also recompute MD5 for every Pack chunk. Much slower.")]
+    public bool VerifyPayload { get; set; }
+}
+
 public class UpdateCheckOption
 {
     [Option('r', Required = true, HelpText = "repo-folder for storing all backup data.")]
