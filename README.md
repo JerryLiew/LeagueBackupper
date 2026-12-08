@@ -1,8 +1,12 @@
 # LeagueBackupper
 
-## 1.4.0 release
+## 1.4.0 headline: dramatically faster ZIP extraction
 
-ZIP remains the default format. The release focuses on measured ZIP extraction improvements, small backup allocation fixes, performance reports, and regression coverage. See `RELEASE-NOTES-1.4.0.md` for validation evidence and limitations. No repository migration is required.
+**Major ZIP extraction speedup — no repository conversion or reorganization required.** In our same-version, 33.61 GiB client test, the ZIP restore path improved from **47m01s to 10m38s with an 8 GiB payload cache**: approximately **4.42× the throughput and 77% less elapsed time**. With the default 4 GiB cache, that test took 12m40s. These are the ZIP improvements included in this release, not experimental Pack/reordering results.
+
+Batch prefetch is enabled by default. Add `--cache-gib 8` to your existing extract command if you have sufficient memory; total process memory exceeds the payload budget (about 9.66 GiB peak working set in that 8 GiB test). The source was a USB external disk and output an NVMe SSD; cache state/background load were not controlled, so results are workload-specific, not a speed guarantee. All 633 output files passed length and MD5 verification.
+
+ZIP remains the default format. Small backup allocation fixes, performance reports, and regression coverage are also included. See `RELEASE-NOTES-1.4.0.md` for details and limitations.
 
 Build/package with Python 3.11+ and .NET 11 SDK: run `python build.py` from `F:\WorkSpace\C#\LeagueBackupper`. The default Windows x64 package requires .NET 11 Runtime. Local artifacts are written under `F:\WorkSpace\C#\LeagueBackupper\artifacts`; packaging never pushes or overwrites an existing package.
 
