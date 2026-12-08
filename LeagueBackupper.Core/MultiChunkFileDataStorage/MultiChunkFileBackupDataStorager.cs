@@ -123,6 +123,51 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         _patchMultiChunkFileInfoManager.Save(_curPatchInfo.PatchVersion, _fileInfos);
     }
 
+    public override void WritePreparedPatchFile(PatchFileInfo file, Stream input, PreparedBackupFile prepared)
+    {
+        if (prepared.Hash != file.Hash || prepared.Length != file.Length || input.Length != file.Length ||
+            prepared.Chunks.Count != prepared.Kinds.Count) throw new InvalidDataException("Prepared backup metadata mismatch.");
+        if (input is FileStream source && File.GetLastWriteTimeUtc(source.Name).Ticks != prepared.LastWriteUtcTicks)
+            throw new IOException("Source changed after combined hash: " + file.Filename);
+        PerformanceStatistics.Current?.Add("files.wad");
+        string path = input is FileStream fs ? fs.Name : file.Filename;
+        using var measured = PerformanceStatistics.Current?.Track(input, "source.processing", path, true);
+        Stream dataSource = measured ?? input;
+        long position = 0;
+        for (int i = 0; i < prepared.Chunks.Count; i++)
+        {
+            var chunk = prepared.Chunks[i];
+            if (chunk.Offset != position || chunk.Length < 0 || chunk.Length > file.Length - position)
+                throw new InvalidDataException("Prepared chunk coverage mismatch.");
+            position += chunk.Length;
+            bool exists;
+            using (PerformanceStatistics.Current?.Measure("backup.dedupLookup")) exists = _chunkExistChecker.Check(chunk.Hash);
+            PerformanceStatistics.Current?.Chunk(prepared.Kinds[i], chunk.Length, !exists);
+            if (exists) continue;
+            if (chunk.Length > int.MaxValue) throw new InvalidDataException("Unsupported WAD segment length.");
+            int length = (int)chunk.Length;
+            if (_chunkBuffer.Length < length)
+            {
+                _chunkBuffer = new byte[length];
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrays");
+                PerformanceStatistics.Current?.Add("allocation.explicitChunkArrayBytes", length);
+            }
+            if (dataSource.Position != chunk.Offset) dataSource.Seek(chunk.Offset, SeekOrigin.Begin);
+            dataSource.ReadExactly(_chunkBuffer.AsSpan(0, length));
+            // Validate re-read bytes: a changing source must not write under a stale hash.
+            string actual;
+            using (PerformanceStatistics.Current?.Measure("backup.newChunkVerifyHash"))
+                actual = Convert.ToHexString(MD5.HashData(_chunkBuffer.AsSpan(0, length))).ToLowerInvariant();
+            if (actual != chunk.Hash) throw new IOException("Source chunk changed after preparation.");
+            using var bytes = new MemoryStream(_chunkBuffer, 0, length, writable: false);
+            string url = _chunkDataStorager.Write(chunk.Hash, bytes);
+            _chunkExistChecker.Add(new ChunkInfoCacheData { ChunkHash = chunk.Hash, Url = url });
+        }
+        if (position != file.Length) throw new InvalidDataException("Prepared chunks do not cover file.");
+        _fileInfos.Add(new MultiChunkFileInfo { FileHash = file.Hash, Length = file.Length,
+            Chunks = prepared.Chunks.Select(c => new ChunkInfo { Hash = c.Hash, Length = c.Length, Offset = c.Offset }).ToList() });
+    }
+
     #region Private Method
 
     class IEC : IEqualityComparer<(long, long)>
@@ -138,13 +183,11 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         }
     }
 
-    private MultiChunkFileInfo ProcessWadFile(PatchFileInfo vf, Stream stream)
+    public static List<(long offset, long len, string kind)> GetWadSegments(PatchFileInfo vf, Stream stream)
     {
         WadFile wadFile;
         using (PerformanceStatistics.Current?.Measure("backup.wadParse"))
             wadFile = new WadFile(stream as FileStream);
-        string sourcePath = stream is FileStream sourceFile ? sourceFile.Name : vf.Filename;
-        Stream measured = PerformanceStatistics.Current?.Track(stream, "source.processing", sourcePath, true) ?? stream;
         List<(long, long)> chunksSizeInfo = new List<(long, long)>();
 
         foreach (var chunk in wadFile.Chunks.Values)
@@ -241,6 +284,14 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             }
         }
 
+        return dataBlockSegmentDef;
+    }
+
+    private MultiChunkFileInfo ProcessWadFile(PatchFileInfo vf, Stream stream)
+    {
+        var dataBlockSegmentDef = GetWadSegments(vf, stream);
+        string sourcePath = stream is FileStream sourceFile ? sourceFile.Name : vf.Filename;
+        Stream measured = PerformanceStatistics.Current?.Track(stream, "source.processing", sourcePath, true) ?? stream;
         List<ChunkInfo> dataBlockChunks = new List<ChunkInfo>();
         // dataBlockSegmentDef is sorted by offset and covers the file contiguously
         // (including inter-chunk gaps). Read the whole file once in a single

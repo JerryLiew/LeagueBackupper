@@ -17,6 +17,9 @@ public abstract class BaseOptions
 [Verb("backup", HelpText = "back up a league client patch.")]
 public partial class BackupOptions : BaseOptions
 {
+    [Option("no-combined-hash", HelpText = "Disable WAD file/block combined preparation; use the earlier two-pass backup path.")]
+    public bool NoCombinedHash { get; set; }
+
     [Option("no-history-index", HelpText = "Use the previous full historical JSON scan instead of the rebuildable file-location index.")]
     public bool NoHistoryIndex { get; set; }
 

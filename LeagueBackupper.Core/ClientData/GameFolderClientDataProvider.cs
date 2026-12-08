@@ -13,12 +13,14 @@ public class GameFolderClientDataProvider : ClientDataProvider
     private string _gameFolder;
     private IClientFileFilter? _clientFileFilter;
     private readonly MD5 _md5;
+    private readonly bool _combinedHash;
 
-    public GameFolderClientDataProvider(string gameFolder, IClientFileFilter? clientFileFilter = null)
+    public GameFolderClientDataProvider(string gameFolder, IClientFileFilter? clientFileFilter = null, bool combinedHash = false)
     {
         _gameFolder = gameFolder;
         _clientFileFilter = clientFileFilter;
         _md5 = MD5.Create();
+        _combinedHash = combinedHash;
     }
 
 
@@ -100,6 +102,24 @@ public class GameFolderClientDataProvider : ClientDataProvider
         using Stream measured = PerformanceStatistics.Current?.Track(fileStream, "source.hash", GetFileFullName(filename), true) ?? fileStream;
         byte[] fileHash = _md5.ComputeHash(measured);
         return fileHash;
+    }
+
+    public override PreparedBackupFile? PrepareBackupFile(string filename, long length)
+    {
+        if (!_combinedHash || !filename.EndsWith(".wad.client")) return null;
+        string path = GetFileFullName(filename);
+        using var input = File.OpenRead(path);
+        if (input.Length != length) throw new IOException("Source length changed before hashing: " + filename);
+        long timestamp = File.GetLastWriteTimeUtc(path).Ticks;
+        var placeholder = new PatchFileInfo(filename, length, "", "");
+        var segments = MultiChunkFileDataStorage.DefaultPathDataStorager.GetWadSegments(placeholder, input);
+        using var measured = PerformanceStatistics.Current?.Track(input, "source.hash", path, true);
+        var prepared = CombinedFileHasher.Compute(measured ?? input, length, segments, timestamp);
+        if (File.GetLastWriteTimeUtc(path).Ticks != timestamp) throw new IOException("Source changed while hashing: " + filename);
+        PerformanceStatistics.Current?.Add("prepared.files");
+        PerformanceStatistics.Current?.Add("prepared.fileBytes", length);
+        PerformanceStatistics.Current?.Add("prepared.chunkDescriptors", prepared.Chunks.Count);
+        return prepared;
     }
 
     #endregion

@@ -47,13 +47,16 @@ public class PatchBackupPipeline
             clientFileInfos = _clientDataProvider.EnumerateFiles();
         PerformanceStatistics.Current?.Add("files.input", clientFileInfos.Count);
         PerformanceStatistics.Current?.Add("files.inputBytes", clientFileInfos.Sum(info => info.Length));
+        var preparedFiles = new Dictionary<string, PreparedBackupFile>(StringComparer.Ordinal);
         using (PerformanceStatistics.Current?.Measure("backup.fullFileHash"))
         foreach (var info in clientFileInfos)
         {
             using var fileStatistics = PerformanceStatistics.Current?.File("hash:" + info.Filename, info.Length);
             Log.Info($"Compute hash:{info.Filename}");
-            byte[] clientFileHash = _clientDataProvider.GetClientFileHash(info.Filename);
-            var hashStr = Utils.GetHashString(clientFileHash);
+            var prepared = _clientDataProvider.PrepareBackupFile(info.Filename, info.Length);
+            string hashStr;
+            if (prepared == null) hashStr = Utils.GetHashString(_clientDataProvider.GetClientFileHash(info.Filename));
+            else { preparedFiles.Add(info.Filename, prepared); hashStr = prepared.Hash; }
             patchInfo.PatchFiles.Add(new PatchFileInfo(info.Filename, info.Length, hashStr, clientVersion));
         }
 
@@ -67,8 +70,11 @@ public class PatchBackupPipeline
             if (!_patchFileDataStorager.TryReusePatchFile(vf))
             {
                 using Stream fileStream = _clientDataProvider.GetClientFileStream(vf.Filename);
-                _patchFileDataStorager.WritePatchFile(vf, fileStream);
+                if (preparedFiles.TryGetValue(vf.Filename, out var prepared))
+                    _patchFileDataStorager.WritePreparedPatchFile(vf, fileStream, prepared);
+                else _patchFileDataStorager.WritePatchFile(vf, fileStream);
             }
+            preparedFiles.Remove(vf.Filename);
             PerformanceStatistics.Current?.Add("files.completed");
             PerformanceStatistics.Current?.Add("files.completedBytes", vf.Length);
         }

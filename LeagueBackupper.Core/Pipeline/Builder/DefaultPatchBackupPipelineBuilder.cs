@@ -14,14 +14,16 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
     private readonly string _backupStorageFolder;
     private readonly bool _reuseHistoricalFiles;
     private readonly bool _useHistoryIndex;
+    private readonly bool _combinedHash;
 
 
-    public DefaultPatchBackupPipelineBuilder(string gameClientFolder, string backupStorageFolder, bool reuseHistoricalFiles = true, bool useHistoryIndex = true)
+    public DefaultPatchBackupPipelineBuilder(string gameClientFolder, string backupStorageFolder, bool reuseHistoricalFiles = true, bool useHistoryIndex = true, bool combinedHash = true)
     {
         _gameClientFolder = gameClientFolder;
         _backupStorageFolder = backupStorageFolder;
         _reuseHistoricalFiles = reuseHistoricalFiles;
         _useHistoryIndex = useHistoryIndex;
+        _combinedHash = combinedHash;
         _patchInfoFolder = Path.Combine(backupStorageFolder, "patches");
         _patchDataFolder = Path.Combine(backupStorageFolder, "data");
         _multiChunkFileInfoFolder = Path.Combine(backupStorageFolder, "chunksinfo");
@@ -32,7 +34,7 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
         if (LeagueBackupper.Core.Pack.PackRepositoryMigration.IsPack(_backupStorageFolder))
             throw new NotSupportedException("Pack v1 repositories are read-only; backup append is not supported.");
         ClientDataProvider clientDataProvider =
-            new GameFolderClientDataProvider(_gameClientFolder, new DefaultClientFileFilter());
+            new GameFolderClientDataProvider(_gameClientFolder, new DefaultClientFileFilter(), _combinedHash);
         PatchManager patchManager = new JsonPatchManager(_patchInfoFolder);
         ChunkDataStorager chunkDataStorager = new ZipChunkDataStorager(_patchDataFolder);
         ChunkExistChecker chunkExistChecker = new ZippedDataBlockChecker().WithZipFilesFolder(_patchDataFolder);

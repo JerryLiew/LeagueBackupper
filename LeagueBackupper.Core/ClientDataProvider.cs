@@ -12,5 +12,6 @@ public abstract class ClientDataProvider
     
     
     public abstract byte[] GetClientFileHash(string filename);
+    public virtual PreparedBackupFile? PrepareBackupFile(string filename, long length) => null;
 
 }
