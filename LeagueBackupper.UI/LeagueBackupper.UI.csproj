@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Ver>2.0.0</Ver>
+    <Version>$(Ver)</Version>
+    <Version Condition="'$(Suffix)' != ''">$(Ver)-$(Suffix)</Version>
+    <FileVersion>$(Ver)</FileVersion>
+    <Company>MajorPunk</Company>
+    <Authors>JerryLiew</Authors>
+    <Copyright>Copyright © MajorPunk 2026</Copyright>
+    <RepositoryUrl>https://github.com/JerryLiew/LeagueBackupper</RepositoryUrl>
+    <AvaloniaVersion>12.2.1</AvaloniaVersion>
+    <DefineConstants Condition="'$(MonolithDebug)' == 'true' and '$(PaidDll)' != '' and '$(PaidTerms)' != ''">$(DefineConstants);MONOLITH_DEBUG</DefineConstants>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj" />
+    <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PaidDll)' != '' Or '$(PaidTerms)' != ''">
+    <EmbeddedResource Include="$(PaidDll)" LogicalName="MonolithEngine.dll" />
+    <EmbeddedResource Include="$(PaidTerms)" LogicalName="PaidTerms.txt" />
+  </ItemGroup>
+  <Target Name="CheckExtension" BeforeTargets="PrepareForBuild" Condition="'$(PaidDll)' != '' Or '$(PaidTerms)' != ''">
+    <Error Condition="!Exists('$(PaidDll)') Or !Exists('$(PaidTerms)')" Text="PaidDll and PaidTerms must be supplied together." />
+  </Target>
+</Project>

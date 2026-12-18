@@ -1,0 +1,186 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="LeagueBackupper.UI.MainWindow" Title="LeagueBackupper  ·  备份管理器"
+        Width="1120" Height="790" MinWidth="880" MinHeight="620" WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="206,*">
+    <ThemeVariantScope RequestedThemeVariant="Dark">
+    <Border Background="#102638" Padding="14,28,14,20">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <StackPanel Margin="10,0,0,30" Spacing="6">
+          <PathIcon HorizontalAlignment="Left" Foreground="#6DE5C6" Width="39" Height="39"
+                    Data="M0 7 L14 0 28 7 14 14 Z M0 12 L14 19 28 12 28 16 14 23 0 16 Z M0 21 L14 28 28 21 28 25 14 32 0 25 Z"/>
+          <TextBlock Text="LeagueBackupper" Foreground="White" FontSize="18" FontWeight="Bold"/>
+          <TextBlock Text="客户端备份管理器" Foreground="#A4BDCF" FontSize="12"/>
+        </StackPanel>
+        <ListBox Grid.Row="1" x:Name="Nav" Classes="nav" Background="Transparent" BorderThickness="0">
+          <ListBoxItem><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80F;"/><TextBlock Text="仓库概览"/></StackPanel></ListBoxItem>
+          <ListBoxItem><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE710;"/><TextBlock Text="备份客户端"/></StackPanel></ListBoxItem>
+          <ListBoxItem><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE81C;"/><TextBlock Text="还原与校验"/></StackPanel></ListBoxItem>
+          <ListBoxItem><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE90F;"/><TextBlock Text="仓库维护"/></StackPanel></ListBoxItem>
+          <ListBoxItem><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE946;"/><TextBlock Text="关于与许可"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="RustNav" IsVisible="False"><StackPanel Orientation="Horizontal" Spacing="16"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE943;"/><TextBlock Text="Rust 调试"/><TextBlock Text="DEV" Foreground="#6DE5C6" FontSize="11"/></StackPanel></ListBoxItem>
+        </ListBox>
+        <TextBlock Grid.Row="2" Margin="12,0" Foreground="#A4BDCF" Text="© 2026  MajorPunk"/>
+      </Grid>
+    </Border>
+    </ThemeVariantScope>
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="28,24" RowSpacing="16">
+      <ScrollViewer x:Name="Scroll">
+        <StackPanel x:Name="Body" Spacing="16" Margin="0,0,12,4">
+          <TextBlock x:Name="Heading" FontSize="28" FontWeight="Bold"/>
+          <Border x:Name="Location" Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock x:Name="RepoLabel" FontWeight="SemiBold"/>
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBox x:Name="Repo" PlaceholderText="选择已有仓库，或在备份页指定新目录" VerticalContentAlignment="Center"/>
+                <Button Grid.Column="1" Click="Browse" Tag="repo" Content="浏览…"/>
+                <Button Grid.Column="2" x:Name="Read" Click="Execute" Classes="primary" Content="读取仓库"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+          <StackPanel x:Name="Overview" Spacing="16">
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+              <Border Classes="card" Background="#116861"><StackPanel Spacing="8"><TextBlock Foreground="#C2F9EB" Text="备份版本"/><TextBlock Foreground="White" Classes="value" x:Name="Count"/></StackPanel></Border>
+              <Border Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Classes="note" Text="原始总量"/><TextBlock Classes="value" x:Name="Original"/></StackPanel></Border>
+              <Border Grid.Column="2" Classes="card"><StackPanel Spacing="8"><TextBlock Classes="note" Text="Pack 文件"/><TextBlock Classes="value" x:Name="Stored"/></StackPanel></Border>
+              <Border Grid.Column="3" Classes="card"><StackPanel Spacing="8"><TextBlock Classes="note" Text="空间节省率"/><TextBlock Classes="value" x:Name="Saving"/></StackPanel></Border>
+            </Grid>
+            <Border Classes="card">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <TextBlock Classes="title" VerticalAlignment="Center" Text="版本记录"/>
+                  <Button Grid.Column="1" x:Name="Stats" Content="重新统计" Click="Execute"/>
+                  <Button Grid.Column="2" Content="新建备份" Classes="primary" Click="GoBackup"/>
+                </Grid>
+                <TextBlock x:Name="Summary" Classes="note"/>
+                <ListBox x:Name="History" MaxHeight="240" Background="#F5F8FA"/>
+                <Button x:Name="GoRestore" Content="还原或校验所选版本  →" Click="SelectVersion"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <Border Classes="card" x:Name="BackupPage">
+            <StackPanel Spacing="14">
+              <TextBlock Classes="title" Text="客户端 Game 目录"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="Game" PlaceholderText="包含 League of Legends.exe 的文件夹"/>
+                <Button Grid.Column="1" Tag="game" Content="浏览…" Click="Browse"/>
+              </Grid>
+              <TextBlock Classes="note" Text="从客户端自动识别版本。新目录将创建 Pack 仓库，已有 2.0 仓库只追加新块。请先退出游戏和更新程序，并确保其他进程未写入该仓库。"/>
+              <Button x:Name="Backup" Classes="primary" Content="开始备份" Click="Execute"/>
+            </StackPanel>
+          </Border>
+          <StackPanel x:Name="RestorePage" Spacing="16">
+            <Border Classes="card">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="title" Text="按版本重建"/>
+                <Grid ColumnDefinitions="*,Auto,120" ColumnSpacing="12">
+                  <ComboBox HorizontalAlignment="Stretch" x:Name="Versions" PlaceholderText="请先读取仓库"/>
+                  <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="数据缓存 (GiB)"/>
+                  <NumericUpDown Grid.Column="2" x:Name="Cache" Value="4" Minimum="0" Maximum="64"/>
+                </Grid>
+                <TextBlock Classes="note" Text="缓存不是进程总内存上限。设为 0 可关闭批量缓存。不落盘校验会重建文件并比对长度和 MD5。"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox x:Name="Output" PlaceholderText="还原到全新目录；选择父目录后可修改名称"/>
+                  <Button Grid.Column="1" Tag="output" Content="选择父目录…" Click="Browse"/>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Button x:Name="Restore" Content="还原版本" Classes="primary" Click="Execute"/>
+                  <Button x:Name="Validate" Content="不落盘校验" Click="Execute"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="card"><StackPanel Spacing="10">
+              <TextBlock Classes="title" Text="仓库完整性"/>
+              <CheckBox x:Name="Payload" Content="除结构和索引外，逐块校验 Pack 数据 MD5（耗时较长）"/>
+              <Button x:Name="Verify" Content="检查仓库" Click="Execute"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <Border Classes="card" x:Name="ToolsPage">
+            <StackPanel Spacing="14">
+              <TextBlock Classes="title" Text="独立维护任务"/>
+              <ComboBox x:Name="Tool" HorizontalAlignment="Stretch"/>
+              <TextBlock Classes="note" x:Name="ToolNote"/>
+              <TextBox x:Name="PlanFile" PlaceholderText="布局计划文件的完整路径"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="Target" PlaceholderText="全新的仓库或报告目录"/>
+                <Button Grid.Column="1" Content="选择父目录…" Tag="target" Click="Browse"/>
+              </Grid>
+              <Button x:Name="Maintain" Content="执行维护任务" Classes="primary" Click="Execute"/>
+            </StackPanel>
+          </Border>
+          <StackPanel x:Name="About" Spacing="16">
+            <Border Classes="card"><StackPanel Spacing="12">
+              <TextBlock Classes="value" Text="LeagueBackupper"/>
+              <SelectableTextBlock x:Name="Product" TextWrapping="Wrap"/>
+              <SelectableTextBlock Text="https://github.com/JerryLiew/LeagueBackupper" Foreground="#006F68"/>
+              <TextBlock Classes="note" Text="本项目尚未声明正式开源许可。请勿将源码可见视为有权再分发。第三方组件按各自许可证授权。"/>
+              <TextBlock Classes="note" Text="Avalonia UI · MIT    /    LeagueToolkit · 上游 GPL-3.0（本地 DLL 版本待核实）"/>
+            </StackPanel></Border>
+            <Border Classes="card"><StackPanel Spacing="12">
+              <TextBlock Classes="title" Text="可选付费扩展"/>
+              <TextBlock Classes="note" x:Name="ExtensionInfo"/>
+              <Button x:Name="Extension" Content="查看协议并申请运行…" Click="Execute"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <StackPanel x:Name="RustPage" IsVisible="False" Spacing="14">
+            <Border Classes="card" Padding="18,14">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="title" Text="MonolithEngine"/>
+                  <TextBlock Grid.Column="1" Classes="note" x:Name="RustModule"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <ComboBox x:Name="RustFunction" HorizontalAlignment="Stretch" FontFamily="Consolas, Microsoft YaHei UI"/>
+                  <Button Grid.Column="1" x:Name="RustRun" Classes="primary" Click="Execute" Content="运行调用"/>
+                </Grid>
+                <TextBlock Classes="note" x:Name="RustHint"/>
+                <StackPanel x:Name="RustNumbers" Spacing="8">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="4"><TextBlock Text="原始字节数 · original"/><TextBox x:Name="RustOriginal" Text="4096" MaxLength="20"/></StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="存储字节数 · stored"/><TextBox x:Name="RustStored" Text="1024" MaxLength="20"/></StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="常规" Tag="normal" Click="RustPreset"/>
+                    <Button Content="零字节" Tag="zero" Click="RustPreset"/>
+                    <Button Content="存储膨胀" Tag="overhead" Click="RustPreset"/>
+                    <Button Content="负数报错" Tag="invalid" Click="RustPreset"/>
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="RustHost" Spacing="8">
+                  <CheckBox x:Name="RustMock" IsChecked="True" Content="模拟宿主 · 两个版本，含中文版本号（取消勾选使用上方仓库）"/>
+                  <StackPanel x:Name="RustText" Spacing="4">
+                    <TextBlock Text="报告标题 · UTF-8，最多 4096 字节"/>
+                    <TextBox x:Name="RustTitle" Text="MonolithEngine 中文联调" MaxLength="4096"/>
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <ThemeVariantScope RequestedThemeVariant="Dark">
+            <Border Background="#102638" CornerRadius="14" Padding="18,14">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <TextBlock x:Name="RustStatus" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                  <Button Grid.Column="1" x:Name="RustCopy" Content="复制详情" Click="CopyRust"/>
+                  <Button Grid.Column="2" x:Name="RustClear" Content="清空" Click="ClearRust"/>
+                </Grid>
+                <TextBox x:Name="RustOutput" FontFamily="Consolas, Microsoft YaHei UI" Foreground="#D9EFEF" Background="#102638"
+                         Height="154" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock Foreground="#A4BDCF" VerticalAlignment="Center" Text="最近 20 次"/>
+                  <ComboBox Grid.Column="1" x:Name="RustHistory" HorizontalAlignment="Stretch" PlaceholderText="本次会话的调用记录"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            </ThemeVariantScope>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Classes="card" Padding="16,12" Margin="0,0,12,0">
+        <StackPanel Spacing="7">
+          <TextBlock x:Name="Status" FontWeight="SemiBold" Text="就绪"/>
+          <ProgressBar x:Name="Busy" Height="3" IsVisible="False"/>
+          <TextBox x:Name="LogView" Height="72" FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>
