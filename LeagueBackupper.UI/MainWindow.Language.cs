@@ -44,7 +44,12 @@ public partial class MainWindow
         ("LSize", "原始大小", "Original"),
         ("LAdded", "新增大小", "Added"),
         ("LDeps", "依赖数", "Deps"),
-        ("LUseVersion", "还原或检查版本", "Restore or check"),
+        ("LUseVersion", "还原", "Restore"),
+        ("LStop", "终止任务", "Stop task"),
+        ("LConfigChoose", "选择配置目录…", "Choose folder…"),
+        ("LConfigApp", "使用程序所在目录", "Use app folder"),
+        ("LConfigDefault", "使用默认目录", "Use default folder"),
+        ("LRepoSize", "大小为仓库内文件长度总和，不含文件系统分配开销。", "Size is the sum of file lengths, not allocated disk space."),
         ("LEditRelease", "保存发行日期", "Save release date"),
         ("LReleaseNote", "发行日期由你填写，留空保存可清除。相同版本号共用本机记录。", "Enter the release date or save a blank field to clear it. The date is shared locally by version number."),
         ("LGame", "客户端 Game 目录", "Client Game folder"),
@@ -61,7 +66,7 @@ public partial class MainWindow
         ("LValidate", "只检查版本", "Check version only"),
         ("LVerifyAll", "检查所有备份", "Check backups"),
         ("LDeep", "深入检查每一份数据是否损坏（更慢）", "Check all saved data for damage (slower)"),
-        ("LVerify", "检查仓库", "Check repository"),
+        ("LVerify", "检查整个仓库", "Check entire repository"),
         ("LOptimized", "创建优化后的副本", "Create an optimized copy"),
         ("LOptimizeInfo", "自动整理备份并检查每个版本，原仓库保持不变。过程可能需要数小时，请保持电脑供电，不要断开磁盘或同时备份。", "Reorganize the backups and check every version without changing the original. This can take hours. Keep the computer powered on and disks connected. Do not run backups at the same time."),
         ("LSpace", "请预留能放下完整副本和临时文件的空间。不要选择原仓库内部的目录。完成后可以在仓库管理中添加新副本。", "Allow enough space for a full copy and temporary files. Choose a location outside the original repository. Add the new copy in Repositories when finished."),
@@ -73,8 +78,8 @@ public partial class MainWindow
         ("LPlan", "布局计划文件的完整路径", "Full path to the layout plan"),
         ("LTarget", "全新的仓库或报告目录", "New repository or report directory"),
         ("LRunTool", "执行维护任务", "Run task"),
-        ("LLicense", "本软件采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。你可以使用、修改和再分发本软件。分发时请保留版权和许可声明，按协议提供对应源代码，并以相同许可分发受约束的衍生作品。本软件不提供担保。第三方组件遵循各自许可。", "This software is licensed under the GNU General Public License version 3 only (GPL-3.0-only). You may use, modify and redistribute it. Keep copyright and license notices, provide corresponding source as required and distribute covered derivatives under the same license. No warranty is provided. Third-party components retain their own licenses."),
-        ("LLicenseLink", "查看完整许可证 ↗", "Read the full license ↗"),
+        ("LLicense", "可按 GPLv3 修改和再分发，不提供担保。点击许可名称查看全文。", "You may modify and redistribute under GPLv3. No warranty. Select a license to read it."),
+        ("LLicenseLink", "开源许可与致谢", "Licenses & credits"),
         ("LRun", "运行调用", "Run call"),
         ("LInput", "原始字节数 · original", "Original bytes · original"),
         ("LOutput", "存储字节数 · stored", "Stored bytes · stored"),
@@ -98,7 +103,8 @@ public partial class MainWindow
         if (PaidExtension.DebugEnabled) { UpdateRustHint(); ShowRustCall(); }
         foreach (var (key, zh, en) in Strings) Resources[key] = T(zh, en);
         _binding = true;
-        SortBy.ItemsSource = new[] { T("导入顺序", "Import order"), T("版本号", "Version"), T("备份时间", "Backup time"), T("发行日期", "Release date") };
+        SortBy.ItemsSource = new[] { T("导入顺序", "Import order"), T("版本号", "Version"), T("备份时间", "Backup time") };
+        if (_settings.Sort == 3) _settings.Sort = 0; // Release dates are retained but temporarily hidden.
         SortBy.SelectedIndex = _settings.Sort;
         int tool = Tool.SelectedIndex;
         Tool.ItemsSource = new[] { T("一键优化", "Optimize"), T("分析布局", "Analyze layout"), T("按计划重排", "Apply layout plan"),

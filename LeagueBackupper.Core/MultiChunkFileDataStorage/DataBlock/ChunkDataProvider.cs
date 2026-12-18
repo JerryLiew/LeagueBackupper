@@ -4,6 +4,7 @@ namespace LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 
 public abstract class ChunkDataProvider : IDisposable
 {
+    internal TransferSession? Session { get; set; }
     public abstract Stream OpenRead(string hash);
 
     public virtual void Init(string patchVersion)

@@ -10,6 +10,8 @@ public class DefaultPatchDataProvider : PatchDataProvider
 {
     private readonly PatchMultiChunkFileInfoManager _patchMultiChunkFileInfoManager = null!;
     private readonly ChunkDataProvider _chunkDataProvider;
+
+    internal void SetSession(TransferSession? session) => _chunkDataProvider.Session = session;
     private Dictionary<string, MultiChunkFileInfo> _multiChunkFileInfos = null!;
 
     public DefaultPatchDataProvider(PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager,

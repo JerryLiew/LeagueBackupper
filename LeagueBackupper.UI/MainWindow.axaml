@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="LeagueBackupper.UI.MainWindow" Title="{DynamicResource LWindow}"
+        x:Class="LeagueBackupper.UI.MainWindow" Title="{DynamicResource LWindow}" Icon="/LeagueBackupper.ico"
         Width="1220" Height="870" MinWidth="1010" MinHeight="620" WindowStartupLocation="CenterScreen">
   <Grid ColumnDefinitions="218,*">
     <ThemeVariantScope RequestedThemeVariant="Dark">
@@ -38,7 +38,16 @@
             <Border Classes="card"><StackPanel Spacing="12">
               <TextBlock Classes="title" Text="{DynamicResource LMyRepos}"/>
               <TextBlock Classes="note" Text="{DynamicResource LInstructions}"/>
-              <ListBox x:Name="Repositories" MinHeight="150" MaxHeight="350" Background="#F1F5F8"/>
+              <ListBox x:Name="Repositories" MinHeight="150" MaxHeight="350" Background="#F1F5F8" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListBox.Styles>
+                <ListBox.ItemTemplate><DataTemplate x:CompileBindings="False">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14" Margin="4,6">
+                    <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="#116861"/>
+                  </Grid>
+                </DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock Classes="note" Text="{DynamicResource LRepoSize}"/>
               <WrapPanel>
                 <Button Content="{DynamicResource LAdd}" Tag="repo" Click="Browse" Classes="primary"/>
                 <Button x:Name="Reload" Content="{DynamicResource LReload}" Click="Execute" Margin="8,0"/>
@@ -55,7 +64,12 @@
             <TextBlock Classes="note" Text="{DynamicResource LExpertInfo}"/>
             <TextBlock Classes="note" Text="{DynamicResource LLocal}"/>
             <SelectableTextBlock x:Name="ConfigPath" TextWrapping="Wrap"/>
-            <Button Content="{DynamicResource LSave}" Click="SaveClicked"/>
+            <WrapPanel>
+              <Button Content="{DynamicResource LConfigChoose}" Click="ChooseSettings"/>
+              <Button Content="{DynamicResource LConfigApp}" Tag="app" Click="ChooseSettings" Margin="8,0"/>
+              <Button Content="{DynamicResource LConfigDefault}" Tag="default" Click="ChooseSettings"/>
+            </WrapPanel>
+            <Button Content="{DynamicResource LSave}" Click="SaveClicked" Classes="primary"/>
           </StackPanel></Border>
           <StackPanel x:Name="Overview" Spacing="16">
             <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
@@ -77,26 +91,29 @@
                   <ComboBox Grid.Column="1" x:Name="SortBy" MinWidth="140"/>
                   <Button Grid.Column="2" x:Name="Direction" Click="ReverseSort"/>
                 </Grid>
-                <Grid ColumnDefinitions="1.5*,1.8*,1.1*,*,*,0.6*" Margin="12,0,22,0">
-                  <TextBlock Text="{DynamicResource LVersion}"/><TextBlock Grid.Column="1" Text="{DynamicResource LTime}"/><TextBlock Grid.Column="2" Text="{DynamicResource LRelease}"/>
+                <Grid ColumnDefinitions="1.5*,1.8*,0,*,*,0.6*,90" Margin="12,0,22,0">
+                  <TextBlock Text="{DynamicResource LVersion}"/><TextBlock Grid.Column="1" Text="{DynamicResource LTime}"/><TextBlock IsVisible="False" Grid.Column="2" Text="{DynamicResource LRelease}"/>
                   <TextBlock Grid.Column="3" Text="{DynamicResource LSize}"/><TextBlock Grid.Column="4" Text="{DynamicResource LAdded}"/><TextBlock Grid.Column="5" Text="{DynamicResource LDeps}"/>
                 </Grid>
                 <ListBox x:Name="History" Background="#F5F8FA" MinHeight="310" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                   <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="12,10"/></Style></ListBox.Styles>
                   <ListBox.ItemTemplate><DataTemplate x:CompileBindings="False">
-                    <Grid ColumnDefinitions="1.5*,1.8*,1.1*,*,*,0.6*">
+                    <Grid ColumnDefinitions="1.5*,1.8*,0,*,*,0.6*,90" Background="Transparent">
+                      <Grid.ContextMenu>
+                        <ContextMenu><MenuItem Header="{DynamicResource LUseVersion}" Click="SelectVersion"/></ContextMenu>
+                      </Grid.ContextMenu>
                       <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Id}"/>
-                      <TextBlock Grid.Column="1" Text="{Binding BackupText}"/><TextBlock Grid.Column="2" Text="{Binding ReleaseText}"/>
+                      <TextBlock Grid.Column="1" Text="{Binding BackupText}"/><TextBlock IsVisible="False" Grid.Column="2" Text="{Binding ReleaseText}"/>
+                      <Button Grid.Column="6" Content="{DynamicResource LUseVersion}" Click="SelectVersion" Padding="10,4" HorizontalAlignment="Right"/>
                       <TextBlock Grid.Column="3" Text="{Binding Original}"/><TextBlock Grid.Column="4" Text="{Binding Added}"/><TextBlock Grid.Column="5" Text="{Binding Dependencies}"/>
                     </Grid>
                   </DataTemplate></ListBox.ItemTemplate>
                 </ListBox>
-                <WrapPanel>
-                  <Button x:Name="GoRestore" Content="{DynamicResource LUseVersion}" Click="SelectVersion" Classes="primary"/>
+                <WrapPanel IsVisible="False">
                   <TextBox Margin="12,0,6,0" x:Name="ReleaseInput" Width="148" PlaceholderText="yyyy-MM-dd"/>
                   <Button x:Name="SetRelease" Content="{DynamicResource LEditRelease}" Click="SaveRelease"/>
                 </WrapPanel>
-                <TextBlock Classes="note" Text="{DynamicResource LReleaseNote}"/>
+                <TextBlock IsVisible="False" Classes="note" Text="{DynamicResource LReleaseNote}"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -167,10 +184,8 @@
             <Border Classes="card"><StackPanel Spacing="12">
               <TextBlock Classes="value" Text="LeagueBackupper"/>
               <SelectableTextBlock x:Name="Product" TextWrapping="Wrap"/>
-              <Button Click="OpenLink" Tag="github" Cursor="Hand" Background="Transparent" Foreground="#006F68" Content="https://github.com/JerryLiew/LeagueBackupper ↗"/>
-              <TextBlock Classes="title" Text="GNU General Public License v3.0"/>
-              <TextBlock Classes="note" Text="{DynamicResource LLicense}"/>
-              <Button Click="OpenLink" Content="{DynamicResource LLicenseLink}"/>
+              <Button Click="OpenLink" Cursor="Hand" Background="Transparent" Foreground="#006F68" Content="https://github.com/JerryLiew/LeagueBackupper ↗"/>
+              <Button x:Name="ViewLicenses" Classes="primary" Click="ShowLicenses" Content="{DynamicResource LLicenseLink}"/>
             </StackPanel></Border>
           </StackPanel>
           <StackPanel x:Name="RustPage" IsVisible="False" Spacing="14">
@@ -228,11 +243,13 @@
       </ScrollViewer>
       <Border Grid.Row="1" Classes="card" Padding="16,12" Margin="0,0,12,0">
         <StackPanel Spacing="7">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
             <TextBlock x:Name="Status" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <Button Grid.Column="2" x:Name="StopTransfer" IsVisible="False" IsEnabled="False" Foreground="#AE2828" Content="{DynamicResource LStop}" Click="RequestStop"/>
             <CheckBox Grid.Column="1" x:Name="Details" Content="{DynamicResource LDetails}"/>
           </Grid>
-          <ProgressBar x:Name="Busy" Height="3" IsVisible="False"/>
+          <TextBlock x:Name="ProgressInfo" Classes="note" IsVisible="False"/>
+          <ProgressBar x:Name="Busy" Height="6" IsVisible="False"/>
           <TextBox x:Name="LogView" IsVisible="{Binding #Details.IsChecked}" Height="72" FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
         </StackPanel>
       </Border>

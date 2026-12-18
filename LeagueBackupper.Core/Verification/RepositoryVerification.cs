@@ -46,7 +46,11 @@ public static class PackIntegrityVerifier
     }
 
     public static VerificationReport VerifyDirectory(string directory, bool recursive = false,
-        bool verifyPayloads = false, IProgress<string>? progress = null)
+        bool verifyPayloads = false, IProgress<string>? progress = null) =>
+        VerifyDirectory(directory, recursive, verifyPayloads, progress, null);
+
+    internal static VerificationReport VerifyDirectory(string directory, bool recursive,
+        bool verifyPayloads, IProgress<string>? progress, TransferSession? session)
     {
         string full = Path.GetFullPath(directory);
         if (!Directory.Exists(full))
@@ -63,11 +67,11 @@ public static class PackIntegrityVerifier
             return VerificationReport.Failure("pack", CheckName, full, "No Pack files found.");
         }
 
-        return VerifyFiles(files, detectDuplicates: true, verifyPayloads, progress);
+        return VerifyFiles(files, detectDuplicates: true, verifyPayloads, progress, session);
     }
 
     private static VerificationReport VerifyFiles(IReadOnlyList<string> files, bool detectDuplicates,
-        bool verifyPayloads, IProgress<string>? progress)
+        bool verifyPayloads, IProgress<string>? progress, TransferSession? session = null)
     {
         var issues = new List<VerificationIssue>();
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -75,14 +79,17 @@ public static class PackIntegrityVerifier
         long bytes = 0;
         long failedFiles = 0;
 
+        session?.Phase(TransferPhase.Verifying, files.Count);
         foreach (string file in files)
         {
             progress?.Report($"Verifying Pack: {file}");
+            session?.Check();
             try
             {
-                using var pack = new PackFile(file);
+                using var pack = new PackFile(file, session);
                 foreach (var entry in pack.Entries)
                 {
+                    session?.Check();
                     if (detectDuplicates && !owners.TryAdd(entry.Hash, file))
                     {
                         issues.Add(new VerificationIssue(CheckName, file,
@@ -98,11 +105,13 @@ public static class PackIntegrityVerifier
                 }
                 chunks += pack.Entries.Count;
             }
+            catch (OperationCanceledException) when (session?.StopRequested == true) { throw; }
             catch (Exception exception)
             {
                 failedFiles++;
                 issues.Add(new VerificationIssue(CheckName, file, exception.Message));
             }
+            session?.FileDone(0);
         }
 
         var summary = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -126,10 +135,14 @@ public interface IRepositoryVerificationCheck
 public sealed class PackRepositoryVerificationCheck : IRepositoryVerificationCheck
 {
     private readonly bool _verifyPayloads;
+    private readonly TransferSession? _session;
 
-    public PackRepositoryVerificationCheck(bool verifyPayloads = false)
+    public PackRepositoryVerificationCheck(bool verifyPayloads = false) : this(verifyPayloads, null) { }
+
+    public PackRepositoryVerificationCheck(bool verifyPayloads, TransferSession? session)
     {
         _verifyPayloads = verifyPayloads;
+        _session = session;
     }
 
     public string Name => "pack";
@@ -151,8 +164,12 @@ public sealed class PackRepositoryVerificationCheck : IRepositoryVerificationChe
             return VerificationReport.Failure("repository", Name, full, exception.Message);
         }
 
-        return PackIntegrityVerifier.VerifyDirectory(Path.Combine(full, "data"), recursive: false,
-            _verifyPayloads, progress);
+        _session?.Start();
+        var report = PackIntegrityVerifier.VerifyDirectory(Path.Combine(full, "data"), recursive: false,
+            _verifyPayloads, progress, _session);
+        _session?.Publish();
+        if (report.Success) _session?.Complete();
+        return report;
     }
 }
 

@@ -7,6 +7,8 @@ namespace LeagueBackupper.Core.PatchOutput;
 public class GameClientRebuilder : ExtractedPatchDataProcessor
 {
     private readonly string _dstFolder;
+    // A staging owner may request exclusive creates and record only files it owns.
+    public Action<string>? OnExclusiveCreate { get; set; }
 
     public GameClientRebuilder(string exportTo)
     {
@@ -35,9 +37,10 @@ public class GameClientRebuilder : ExtractedPatchDataProcessor
             Directory.CreateDirectory(directoryName);
         }
 
-        using Stream fs = PerformanceStatistics.Current is { } statistics
-            ? statistics.Track(File.Create(fullPath), "output", fullPath)
-            : File.Create(fullPath);
+        using var file = OnExclusiveCreate == null ? File.Create(fullPath) : File.Open(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        OnExclusiveCreate?.Invoke(fullPath);
+        using var measured = PerformanceStatistics.Current?.Track(file, "output", fullPath, true);
+        Stream fs = measured ?? file;
         byte[] buffer = new byte[1024 * 1024 * 2];
         Span<byte> asSpan = buffer.AsSpan();
         int readCnt = 0;

@@ -21,6 +21,18 @@ public class DefaultPathDataStorager : PatchFileDataStorager, IDisposable
     private List<MultiChunkFileInfo> _fileInfos = null!;
     private PatchInfo _curPatchInfo = null!;
     private byte[] _chunkBuffer = Array.Empty<byte>();
+    private TransferSession? _session;
+
+    internal void SetSession(TransferSession? session)
+    {
+        _session = session;
+        if (_chunkExistChecker is Pack.PackChunkExistChecker checker) checker.Session = session;
+    }
+
+    internal void AbortPendingPack()
+    {
+        if (_chunkDataStorager is Pack.PackChunkDataStorager writer) writer.Abort();
+    }
     private Pack.VersionStorageStatistics _storageStatistics = new();
     public override Pack.RepositoryStorageStatistics? StorageStatistics => _chunkExistChecker.StorageStatistics;
 
@@ -61,6 +73,9 @@ public class DefaultPathDataStorager : PatchFileDataStorager, IDisposable
         multiChunkFileInfo.FileHash = pf.Hash;
         // string extension = Path.GetExtension(pf.Path);
         var endWithWadClient = pf.Filename.EndsWith(".wad.client");
+        // WAD segments (including reused ones) are counted by the splitter, not the Pack writer.
+        if (_chunkDataStorager is Pack.PackChunkDataStorager writer)
+            writer.FileTransfer = endWithWadClient ? null : _session;
         if (endWithWadClient)
         {
             var fileInfo = ProcessWadFile(pf, clientFileStream);
@@ -224,6 +239,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager, IDisposable
         measured.Seek(0, SeekOrigin.Begin);
         foreach (var (offset, len, kind) in dataBlockSegmentDef)
         {
+            _session?.Check();
             if (len < 0 || len > int.MaxValue) throw new InvalidDataException("Unsupported WAD segment length.");
             int lenInt = (int)len;
             if (_chunkBuffer.Length < lenInt)
@@ -267,6 +283,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager, IDisposable
                 string url = _chunkDataStorager.Write(hashStr, dbStream);
                 _chunkExistChecker.Add(new ChunkInfoCacheData() { ChunkHash = hashStr, Url = url });
             }
+            _session?.Advance(len);
         }
 
         MultiChunkFileInfo result = new MultiChunkFileInfo();

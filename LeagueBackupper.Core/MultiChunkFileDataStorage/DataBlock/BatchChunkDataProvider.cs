@@ -31,7 +31,11 @@ public sealed class BatchChunkDataProvider : ChunkDataProvider
         _requests = requests; _cursor = 0; _batchEnd = 0; _cached.Clear();
     }
 
-    public override void Init(string patchVersion) => _source.Init(patchVersion);
+    public override void Init(string patchVersion)
+    {
+        _source.Session = Session;
+        _source.Init(patchVersion);
+    }
 
     public override Stream OpenRead(string hash)
     {
@@ -58,6 +62,7 @@ public sealed class BatchChunkDataProvider : ChunkDataProvider
         int end = _cursor;
         while (end < _requests.Count)
         {
+            if ((end & 4095) == 0) Session?.Check();
             var chunk = _requests[end];
             if (chunk.Length < 0) throw new InvalidDataException("Negative chunk length.");
             if (chunk.Length == 0) { end++; continue; }
@@ -122,6 +127,7 @@ public sealed class BatchChunkDataProvider : ChunkDataProvider
     {
         while (_allocated < size)
         {
+            Session?.Check();
             int length = (int)Math.Min(SlabSize, _budget - _allocated);
             _slabs.Add(new byte[length]);
             _allocated += length;

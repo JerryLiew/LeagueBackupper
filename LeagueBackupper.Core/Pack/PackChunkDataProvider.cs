@@ -33,6 +33,7 @@ public sealed class PackChunkDataProvider : ChunkDataProvider, IBulkChunkReader
         {
             foreach (string path in Directory.EnumerateFiles(_folder, "*.lbp").Order(StringComparer.OrdinalIgnoreCase))
             {
+                Session?.Check();
                 var file = new PackFile(path);
                 _files.Add(file);
                 foreach (var entry in file.Entries)
@@ -65,6 +66,7 @@ public sealed class PackChunkDataProvider : ChunkDataProvider, IBulkChunkReader
         int i = 0;
         while (i < chunks.Count)
         {
+            Session?.Check();
             var first = Resolve(chunks[i]);
             if (first.Entry.Length > TransferSize)
             {
@@ -72,6 +74,7 @@ public sealed class PackChunkDataProvider : ChunkDataProvider, IBulkChunkReader
                 long offset = 0;
                 while (offset < first.Entry.Length)
                 {
+                    Session?.Check();
                     int count = (int)Math.Min(_transfer.Length, first.Entry.Length - offset);
                     input.ReadExactly(_transfer.AsSpan(0, count));
                     receive(first.Entry.Hash, offset, _transfer.AsMemory(0, count));

@@ -10,7 +10,8 @@ namespace LeagueBackupper.UI;
 
 public partial class MainWindow
 {
-    private readonly string _configFile;
+    private string _configFile;
+    private readonly string _defaultConfig;
     private DesktopSettings _settings = new();
     private bool _configFailed, _binding, _loaded, _legacy, _empty, _scan;
     private VersionRow[] _rows = [];
@@ -18,13 +19,17 @@ public partial class MainWindow
 
     private void InitializeSettings()
     {
-        ConfigPath.Text = _configFile;
-        try { _settings = DesktopSettings.Load(_configFile); }
+        try
+        {
+            _configFile = SettingsLocation.Resolve(_defaultConfig);
+            _settings = DesktopSettings.Load(_configFile);
+        }
         catch (Exception error)
         {
             _configFailed = true;
             Log(error.GetBaseException().Message);
         }
+        ConfigPath.Text = _configFile;
         Languages.SelectedIndex = _settings.Language == "en-US" ? 1 : 0;
         Expert.IsChecked = _settings.Expert;
         Cache.Value = _settings.CacheGiB;
@@ -71,16 +76,16 @@ public partial class MainWindow
         };
         Repositories.SelectionChanged += (_, _) =>
         {
-            if (!_binding && !_running && Repositories.SelectedItem is string selected)
+            if (!_binding && !_running && Repositories.SelectedItem is RepositoryEntry selected)
             {
-                _settings.Current = selected;
+                _settings.Current = selected.Path;
                 Execute(Reload, new RoutedEventArgs());
             }
         };
         History.SelectionChanged += (_, _) =>
         {
             var row = History.SelectedItem as VersionRow;
-            GoRestore.IsEnabled = SetRelease.IsEnabled = row != null;
+            SetRelease.IsEnabled = row != null;
             ReleaseInput.Text = row?.Release == null ? "" : row.ReleaseText;
         };
         SizeChanged += (_, _) => History.Height = Math.Max(340, Bounds.Height - 480);
@@ -118,7 +123,7 @@ public partial class MainWindow
 
     private void OpenLink(object? sender, RoutedEventArgs e)
     {
-        string url = ((Button)sender!).Tag as string == "github" ? "https://github.com/JerryLiew/LeagueBackupper" : "https://www.gnu.org/licenses/gpl-3.0.html";
+        const string url = "https://github.com/JerryLiew/LeagueBackupper";
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception error) { Status.Text = error.Message; Log(error.Message); Flush(); }
     }
@@ -133,10 +138,7 @@ public partial class MainWindow
         _rows = [];
         Count.Text = Original.Text = Stored.Text = Saving.Text = "—";
         Restore.IsEnabled = Validate.IsEnabled = false;
-        _binding = true;
-        Repositories.ItemsSource = _settings.Repositories.ToArray();
-        Repositories.SelectedItem = _settings.Current.Length == 0 ? null : _settings.Current;
-        _binding = false;
+        RefreshRepositoryList();
         Tool.SelectedIndex = 1;
         if (PaidExtension.DebugEnabled) ClearRust(null, new RoutedEventArgs());
         SortRows();
@@ -218,7 +220,7 @@ public partial class MainWindow
         int Index(string? version) => rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows, r => r.Id == version));
         History.SelectedIndex = Index(selected);
         Versions.SelectedIndex = Index(current);
-        GoRestore.IsEnabled = SetRelease.IsEnabled = rows.Length > 0;
+        SetRelease.IsEnabled = rows.Length > 0;
         Direction.Content = _settings.Ascending ? T("升序 ↑", "Ascending ↑") : T("降序 ↓", "Descending ↓");
     }
 

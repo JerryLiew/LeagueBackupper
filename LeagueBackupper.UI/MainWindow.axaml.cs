@@ -3,8 +3,6 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using LeagueBackupper.Core;
@@ -20,6 +18,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly RepositoryActions _actions;
     private bool _running;
+    private bool _checkingRepository;
     private string _operation = "";
     private readonly Dictionary<object, (Control Page, string Key)> _pages = new();
 
@@ -28,7 +27,7 @@ public partial class MainWindow : Window
 
     internal MainWindow(string configFile)
     {
-        _configFile = configFile;
+        _defaultConfig = _configFile = configFile;
         InitializeComponent();
         _actions = new RepositoryActions(Log);
         LeagueBackupper.Core.Core.SetLogger(Log, s => Log(T("警告 · ", "Warning · ") + s), s => Log(T("错误 · ", "Error · ") + s));
@@ -51,7 +50,7 @@ public partial class MainWindow : Window
         Tool.SelectionChanged += (_, _) => { if (!_binding) { Target.Text = PlanFile.Text = ""; UpdateTool(); } };
         Translate();
         Nav.SelectedItem = PaidExtension.DebugEnabled ? RustNav : _settings.Current.Length == 0 ? ManageNav : Nav.Items[0];
-        _timer.Tick += (_, _) => { Status.Text = $"{_operation}  ·  {_elapsed.Elapsed:hh\\:mm\\:ss}  ·  {T("请勿关闭程序", "Keep this window open")}"; Flush(); };
+        _timer.Tick += (_, _) => UpdateProgress();
         Closing += (_, e) => { if (_running) e.Cancel = true; };
     }
 
@@ -60,6 +59,8 @@ public partial class MainWindow : Window
         if (Nav.SelectedItem == null || !_pages.TryGetValue(Nav.SelectedItem, out var selected)) return;
         Heading.Text = Resources[selected.Key] as string;
         foreach (var item in _pages.Values) item.Page.IsVisible = item.Page == selected.Page;
+        if (selected.Page == Manager) RefreshRepositoryList();
+        else _listing?.Cancel();
         Scroll.Offset = default;
     }
 
@@ -76,7 +77,10 @@ public partial class MainWindow : Window
     private void GoBackup(object? sender, RoutedEventArgs e) => Nav.SelectedIndex = 1;
     private void SelectVersion(object? sender, RoutedEventArgs e)
     {
-        Versions.SelectedIndex = History.SelectedIndex;
+        if (_running || sender is not Control { DataContext: VersionRow row }) return;
+        History.SelectedItem = row;
+        Versions.SelectedItem = row.Id;
+        Output.Text = "";
         Nav.SelectedIndex = 2;
     }
 
@@ -121,38 +125,40 @@ public partial class MainWindow : Window
         LogView.CaretIndex = text.Length;
     }
 
-    private Task<bool> Confirm(string message, bool paid = false)
+    private async Task<bool> Confirm(string message, bool paid = false)
     {
-        var dialog = new Window { Title = _operation, Width = 560, SizeToContent = SizeToContent.Height,
-            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var accept = new Button { Content = paid ? T("同意协议并仅运行本次", "Agree and run once") : T("确认执行", "Confirm"), Classes = { "primary" } };
-        var cancel = new Button { Content = T("取消", "Cancel"), IsCancel = true };
-        accept.Click += (_, _) => dialog.Close(true);
-        cancel.Click += (_, _) => dialog.Close(false);
-        dialog.Content = new StackPanel { Margin = new Thickness(24), Spacing = 18, Children =
-        {
-            new TextBlock { Text = _operation, Classes = { "title" } },
-            new ScrollViewer { MaxHeight = 320, Content = new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap } },
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { cancel, accept } }
-        }};
-        return dialog.ShowDialog<bool>(this);
+        bool accepted = await new ConfirmationDialog(_operation, message,
+            paid ? T("同意协议并仅运行本次", "Agree and run once") : T("确认执行", "Confirm"), T("取消", "Cancel"))
+            .ShowDialog<bool>(this);
+        // Settings confirmations are not timed tasks.
+        if (accepted && _running) StartOperation();
+        return accepted;
+    }
+
+    private void StartOperation()
+    {
+        _elapsed.Restart();
+        Busy.IsVisible = Busy.IsIndeterminate = true;
+        Log(_operation);
+        UpdateProgress();
+        _timer.Start();
     }
 
     private async void Execute(object? sender, RoutedEventArgs e)
     {
         if (_running || sender is not Button button) return;
-        _running = Busy.IsVisible = Busy.IsIndeterminate = true;
+        _running = true;
         Nav.IsEnabled = Body.IsEnabled = false;
         _operation = (button == Maintain ? Tool.SelectedItem : button.Content)?.ToString() ?? T("加载仓库", "Load repository");
-        _elapsed.Restart();
-        _timer.Start();
-        Log(_operation);
+        _elapsed.Reset();
         try
         {
             string repo = _settings.Current;
             if (button == RustRun) await RunRust();
             else if (button == Reload || button == RemoveRepo || button == Stats)
             {
+                if (button == Reload) StartOperation();
+                if (button == Stats && !await Confirm(T($"将扫描整个仓库的元数据，大型仓库可能需要较长时间。\n{repo}", $"Scanning all repository metadata can take a long time.\n{repo}"))) throw new OperationCanceledException();
                 if (button == RemoveRepo)
                 {
                     if (!await Confirm(T("仅从本机列表移除，不删除文件：", "Remove from this list only. Files will not be deleted: ") + repo)) throw new OperationCanceledException();
@@ -168,15 +174,20 @@ public partial class MainWindow : Window
                 string game = Absolute(Game.Text);
                 if (!await Confirm(T($"客户端：{game}\n将创建或追加到：{repo}", $"Client: {game}\nCreate or append to: {repo}"))) throw new OperationCanceledException();
                 SaveSettings();
-                await Task.Run(() => RepositoryActions.Backup(game, repo));
+                await Transfer(session => RepositoryActions.Backup(game, repo, session));
                 Log(T("备份已完成，正在刷新。", "Backup completed. Refreshing."));
                 await LoadCurrent();
                 Nav.SelectedIndex = 0;
             }
             else if (button == Verify)
             {
+                _checkingRepository = true;
                 bool payload = Payload.IsChecked == true;
-                await Task.Run(() => _actions.Verify(repo, payload));
+                string scope = T("检查范围是整个仓库，不是选中的单个版本。", "This checks the entire repository, not just the selected version.");
+                string depth = payload ? T("将读取并校验全部备份数据，可能需要数小时。", "Reading all backup data may take hours.")
+                    : T("将快速检查备份结构，不逐项读取文件内容。", "A quick check examines the backup structure, not every file's contents.");
+                if (!await Confirm($"{scope}\n{depth}\n\n{repo}")) throw new OperationCanceledException();
+                await Transfer(session => _actions.Verify(repo, payload, session));
             }
             else if (button == Maintain || button == Optimize)
             {
@@ -193,7 +204,8 @@ public partial class MainWindow : Window
                 int n = _settings.Expert ? _settings.CacheGiB : 4;
                 string? output = button == Restore ? Absolute(Output.Text) : null;
                 if (output != null && !await Confirm(T($"版本：{version}\n仓库：{repo}\n新目录：{output}", $"Version: {version}\nRepository: {repo}\nDestination: {output}"))) throw new OperationCanceledException();
-                await Task.Run(() => Extract(repo, version, (int)n, output));
+                if (output == null && !await Confirm(T($"只检查版本 {version}，不写入文件。可能耗时较长。\n{repo}", $"Check version {version} without writing files. This may take a while.\n{repo}"))) throw new OperationCanceledException();
+                await Transfer(session => Extract(repo, version, n, output, session));
             }
             Status.Text = T($"{_operation}完成 · {_elapsed.Elapsed.TotalSeconds:N1} 秒", $"{_operation} completed · {_elapsed.Elapsed.TotalSeconds:N1} s");
         }
@@ -202,15 +214,19 @@ public partial class MainWindow : Window
         {
             Status.Text = _operation + T("失败，请查看详细日志。", " failed. See the log for details.");
             Details.IsChecked = true;
+            if (error.InnerException is AggregateException) Log(error.Message);
             Log(error.GetBaseException().Message);
         }
         finally
         {
+            Busy.IsIndeterminate = false;
             _timer.Stop();
+            _checkingRepository = false;
+            _elapsed.Stop();
             Log(Status.Text!);
             Flush();
             Nav.IsEnabled = Body.IsEnabled = true;
-            _running = Busy.IsVisible = Busy.IsIndeterminate = false;
+            _running = Busy.IsVisible = false;
         }
     }
 }

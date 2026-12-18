@@ -298,6 +298,28 @@ public class PackStorageTests
         Assert.IsFalse(new RepositoryVerifier().Verify(_root).Success);
     }
 
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void RepositoryCheckCanStopWithoutReportingSuccessOrDamage(bool deep)
+    {
+        using (PackRepository.BeginBackup(_root)) { }
+        var path = WritePackAt(Path.Combine(_root, "data", "one.lbp"), [1, 2, 3]);
+        var session = new TransferSession();
+        session.ProgressChanged += p =>
+        {
+            if (p.Phase == TransferPhase.Verifying)
+            {
+                Assert.AreEqual(1, p.TotalFiles);
+                Assert.IsTrue(session.TryStop());
+            }
+        };
+        var verifier = new RepositoryVerifier([new PackRepositoryVerificationCheck(deep, session)]);
+        Assert.ThrowsException<OperationCanceledException>(() => verifier.Verify(_root));
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        Assert.IsTrue(new RepositoryVerifier([new PackRepositoryVerificationCheck(deep)]).Verify(_root).Success);
+    }
+
     private string WritePackAt(string path, params byte[][] payloads)
     {
         using var writer = new PackFileWriter(path);

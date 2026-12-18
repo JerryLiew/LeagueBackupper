@@ -25,13 +25,23 @@ public class PatchBackupPipeline
         _beginBackup = beginBackup;
     }
 
-    public void Backup()
+    public void Backup() => Backup(null);
+
+    public void Backup(TransferSession? session)
     {
         IDisposable? repositoryLock = null;
         try
         {
+            session?.Start();
             repositoryLock = _beginBackup?.Invoke();
-            BackupCore();
+            BackupCore(session);
+            session?.Complete();
+        }
+        catch (OperationCanceledException) when (session?.StopRequested == true)
+        {
+            if (_patchFileDataStorager is MultiChunkFileDataStorage.DefaultPathDataStorager storage)
+                storage.AbortPendingPack();
+            throw;
         }
         finally
         {
@@ -40,7 +50,7 @@ public class PatchBackupPipeline
         }
     }
 
-    private void BackupCore()
+    private void BackupCore(TransferSession? session)
     {
         using var operation = PerformanceStatistics.Current?.Measure("backup.total");
         //get client information.
@@ -67,29 +77,41 @@ public class PatchBackupPipeline
             clientFileInfos = _clientDataProvider.EnumerateFiles();
         PerformanceStatistics.Current?.Add("files.input", clientFileInfos.Count);
         PerformanceStatistics.Current?.Add("files.inputBytes", clientFileInfos.Sum(info => info.Length));
+        long total = session == null ? 0 : clientFileInfos.Sum(file => file.Length);
+        session?.Phase(TransferPhase.Hashing, clientFileInfos.Count, total);
         using (PerformanceStatistics.Current?.Measure("backup.fullFileHash"))
         foreach (var info in clientFileInfos)
         {
             using var fileStatistics = PerformanceStatistics.Current?.File("hash:" + info.Filename, info.Length);
             Log.Info($"Compute hash:{info.Filename}");
-            byte[] clientFileHash = _clientDataProvider.GetClientFileHash(info.Filename);
+            session?.Check();
+            byte[] clientFileHash = session != null && _clientDataProvider is ClientData.GameFolderClientDataProvider game
+                ? game.HashFile(info.Filename, session) : _clientDataProvider.GetClientFileHash(info.Filename);
             var hashStr = Utils.GetHashString(clientFileHash);
             patchInfo.PatchFiles.Add(new PatchFileInfo(info.Filename, info.Length, hashStr, clientVersion));
+            session?.FileDone(info.Length);
         }
 
+        session?.Phase(TransferPhase.Indexing);
+        if (_patchFileDataStorager is MultiChunkFileDataStorage.DefaultPathDataStorager storage)
+            storage.SetSession(session);
         using (PerformanceStatistics.Current?.Measure("backup.storageInit"))
             _patchFileDataStorager.Init(patchInfo);
+        session?.Phase(TransferPhase.BackingUp, patchInfo.PatchFiles.Count, total);
         using (PerformanceStatistics.Current?.Measure("backup.processFiles"))
         foreach (var vf in patchInfo.PatchFiles)
         {
+            session?.Check();
             using var fileStatistics = PerformanceStatistics.Current?.File("backup:" + vf.Filename, vf.Length);
             Log.Info($"Processing file:{vf.Filename} len:{vf.Length} hash:{vf.Hash}");
             using Stream fileStream = _clientDataProvider.GetClientFileStream(vf.Filename);
             _patchFileDataStorager.WritePatchFile(vf, fileStream);
+            session?.FileDone(vf.Length);
             PerformanceStatistics.Current?.Add("files.completed");
             PerformanceStatistics.Current?.Add("files.completedBytes", vf.Length);
         }
 
+        session?.Publish();
         using (PerformanceStatistics.Current?.Measure("backup.storageComplete"))
             _patchFileDataStorager.Complete();
         using var metadataStatistics = PerformanceStatistics.Current?.Measure("backup.recordMetadata");

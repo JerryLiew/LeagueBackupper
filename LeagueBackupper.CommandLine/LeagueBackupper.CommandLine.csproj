@@ -38,6 +38,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj"/>
+        <None Include="..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
 

@@ -76,6 +76,14 @@ public sealed class PackChunkDataStorager(string folder) : ChunkDataStorager, ID
     private PackFileWriter? _writer;
     private string _destination = "";
     private string _temporary = "";
+    internal TransferSession? FileTransfer { get; set; }
+
+    internal void Abort()
+    {
+        if (_writer == null) return;
+        Dispose();
+        File.Delete(_temporary);
+    }
 
     public override void Init(string patchVersion)
     {
@@ -96,7 +104,9 @@ public sealed class PackChunkDataStorager(string folder) : ChunkDataStorager, ID
     public override string Write(string hash, Stream stream)
     {
         using var timing = PerformanceStatistics.Current?.Measure("backup.packEntryWrite");
-        (_writer ?? throw new InvalidOperationException("Pack writer is not initialized.")).Add(hash, stream.Length - stream.Position, stream);
+        var writer = _writer ?? throw new InvalidOperationException("Pack writer is not initialized.");
+        writer.Transfer = FileTransfer;
+        writer.Add(hash, stream.Length - stream.Position, stream);
         PerformanceStatistics.Current?.Add("pack.entriesCreated");
         return _destination + "/" + hash;
     }
@@ -115,6 +125,7 @@ public sealed class PackChunkDataStorager(string folder) : ChunkDataStorager, ID
 /// <summary>Pack filenames are not version identities: migration/reordering may rename them.</summary>
 public sealed class PackChunkExistChecker(string repository) : ChunkExistChecker
 {
+    internal TransferSession? Session { get; set; }
     private readonly Dictionary<string, long> _lengths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _owners = new(StringComparer.Ordinal);
     private readonly HashSet<string> _dependencies = new(StringComparer.Ordinal);
@@ -133,6 +144,7 @@ public sealed class PackChunkExistChecker(string repository) : ChunkExistChecker
         using var timing = PerformanceStatistics.Current?.Measure("backup.scanExistingPackDirectories");
         foreach (string path in Directory.EnumerateFiles(Path.Combine(repository, "data"), "*.lbp").Order(StringComparer.OrdinalIgnoreCase))
         {
+            Session?.Check();
             using var pack = new PackFile(path);
             foreach (var entry in pack.Entries)
             {
@@ -150,6 +162,7 @@ public sealed class PackChunkExistChecker(string repository) : ChunkExistChecker
         // imported version referencing a block, independent of physical container layout.
         foreach (string version in versions)
         {
+            Session?.Check();
             if (string.IsNullOrWhiteSpace(version) || Path.GetFileName(version) != version || version.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new InvalidDataException("Invalid import version.");
             var patch = JsonSerializer.Deserialize<PatchInfo>(File.ReadAllText(Path.Combine(repository, "patches", version + ".json")))!;

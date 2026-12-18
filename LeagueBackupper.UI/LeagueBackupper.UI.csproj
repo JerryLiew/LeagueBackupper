@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>LeagueBackupper.ico</ApplicationIcon>
     <TargetFramework>net11.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,11 +20,24 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj" />
+    <AvaloniaResource Include="LeagueBackupper.ico" />
+    <None Include="..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\LICENSE" LogicalName="Licenses.01.GPL-3.0-only" />
+    <EmbeddedResource Include="..\THIRD-PARTY-NOTICES.md" LogicalName="Licenses.02.LeagueToolkit" />
+    <EmbeddedResource Include="Licenses\*.txt" LogicalName="Licenses.03.%(Filename)" WithCulture="false" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\avalonia.angle.windows.natives\2.1.27548.20260419\LICENSE" LogicalName="Licenses.04.ANGLE" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\communitytoolkit.highperformance\8.4.2\License.md" LogicalName="Licenses.05.CommunityToolkit.HighPerformance" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\communitytoolkit.highperformance\8.4.2\ThirdPartyNotices.txt" LogicalName="Licenses.06.CommunityToolkit notices" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\skiasharp\3.119.4\LICENSE.txt" LogicalName="Licenses.07.SkiaSharp and HarfBuzzSharp" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\skiasharp.nativeassets.win32\3.119.4\THIRD-PARTY-NOTICES.txt" LogicalName="Licenses.08.SkiaSharp and HarfBuzzSharp native notices" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)\system.io.hashing\10.0.12\THIRD-PARTY-NOTICES.TXT" LogicalName="Licenses.09.System.IO.Hashing notices" />
   </ItemGroup>
   <ItemGroup Condition="'$(MonolithDebug)' == 'true'">
     <EmbeddedResource Include="$(PaidDll)" LogicalName="MonolithEngine.dll" />

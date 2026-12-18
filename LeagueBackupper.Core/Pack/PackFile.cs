@@ -15,8 +15,12 @@ public sealed class PackFile : IDisposable
     public string Path { get; }
     public IReadOnlyList<PackEntry> Entries { get; }
 
-    public PackFile(string path)
+    private readonly TransferSession? _verification;
+    public PackFile(string path) : this(path, null) { }
+
+    internal PackFile(string path, TransferSession? verification)
     {
+        _verification = verification;
         Path = System.IO.Path.GetFullPath(path);
         Stream stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024);
         _stream = PerformanceStatistics.Current?.Track(stream, "pack.file.read", Path) ?? stream;
@@ -45,6 +49,7 @@ public sealed class PackFile : IDisposable
             long nextOffset = 16;
             for (long i = 0; i < count;)
             {
+                verification?.Check();
                 int records = (int)Math.Min(indexBuffer.Length / 32, count - i);
                 int bytes = records * 32;
                 _stream.ReadExactly(indexBuffer.AsSpan(0, bytes));
@@ -84,6 +89,7 @@ public sealed class PackFile : IDisposable
         using var timing = PerformanceStatistics.Current?.Measure("pack.verifyPayloads");
         foreach (var entry in Entries)
         {
+            _verification?.Check();
             using var input = Open(entry);
             string actual = Convert.ToHexString(MD5.HashData(input)).ToLowerInvariant();
             if (actual != entry.Hash) throw new InvalidDataException($"Pack payload checksum mismatch: {Path}, {entry.Hash}");
@@ -101,6 +107,7 @@ public sealed class PackFile : IDisposable
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override int Read(Span<byte> buffer)
         {
+            owner._verification?.Check();
             ObjectDisposedException.ThrowIf(_disposed, this);
             int count = (int)Math.Min(buffer.Length, entry.Length - _position);
             if (count > 0) owner.ReadExactlyAt(entry.Offset + _position, buffer[..count]);
@@ -123,6 +130,7 @@ public sealed class PackFile : IDisposable
 /// <summary>Creates a new file only. Incomplete files have no valid footer; never overwrite.</summary>
 public sealed class PackFileWriter : IDisposable
 {
+    internal TransferSession? Transfer { get; set; }
     private readonly FileStream _file;
     private readonly Stream _stream;
     private readonly List<PackEntry> _entries = new();
@@ -162,6 +170,7 @@ public sealed class PackFileWriter : IDisposable
             if (read == 0) throw new EndOfStreamException("Source chunk is truncated.");
             checksum.AppendData(_buffer, 0, read);
             _stream.Write(_buffer, 0, read);
+            Transfer?.Advance(read);
             remaining -= read;
         }
         if (input.ReadByte() != -1 || !CryptographicOperations.FixedTimeEquals(checksum.GetHashAndReset(), hashBytes))

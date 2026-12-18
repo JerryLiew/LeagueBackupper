@@ -94,12 +94,15 @@ public class GameFolderClientDataProvider : ClientDataProvider
         return File.OpenRead(GetFileFullName(filename));
     }
 
-    public override byte[] GetClientFileHash(string filename)
+    public override byte[] GetClientFileHash(string filename) => HashFile(filename, null);
+
+    internal byte[] HashFile(string filename, TransferSession? session)
     {
         using FileStream fileStream = File.OpenRead(GetFileFullName(filename));
         using Stream measured = PerformanceStatistics.Current?.Track(fileStream, "source.hash", GetFileFullName(filename), true) ?? fileStream;
-        byte[] fileHash = _md5.ComputeHash(measured);
-        return fileHash;
+        if (session == null) return _md5.ComputeHash(measured);
+        using var tracked = new TransferReadStream(measured, session);
+        return _md5.ComputeHash(tracked);
     }
 
     #endregion
