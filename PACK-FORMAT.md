@@ -1,10 +1,14 @@
-# Pack v1（实验性，只读仓库）
+# Pack v1（2.0 正式存储后端）
 
-**主分支默认不启用 Pack。** 普通 backup/extract 继续使用 ZIP 与现有批量缓存优化。对 Pack 仓库执行 extract 或 validate-only，必须显式加 `--experimental-pack`；Core 调用者必须传 `enableExperimentalPack: true`，否则拒绝，不自动切换后端。对 ZIP 传该标志也会报错。`migrate-pack` / `benchmark-pack` 是显式的研究命令，不会被普通命令自动调用。
+`info.json` 的可选字段 `BackupTimesUtc` 按客户端版本号保存备份登记时的 UTC 时间（ISO 8601）。缺失表示未知，不用于判断导入顺序、依赖或完整性。旧仓库无需迁移；普通读取不补写时间。较老的写入器可能忽略或丢弃此字段。
+
+**2.0 普通 backup/extract/validate 使用正式 Pack，不再需要实验开关。** ZIP 后端代码及优化保留，但普通入口拒绝 ZIP，不自动转换。布局分析、重排、一键优化为正式独立功能，支持 Pack 及显式 ZIP 输入，始终创建新 Pack 目标；迁移和对照命令不会被普通命令自动调用。
 
 ## 安全边界
 
-ZIP 兼容读取与原备份功能保留。Pack v1 目前只实现 ZIP → 新 Pack 仓库迁移、extract、validate-only；**拒绝 backup 追加 Pack 仓库**，不冒险将旧写入流程用于新格式。原 ZIP 仓库不得删除，至少完成迁移和目标版本还原校验后仍建议保留独立备份。
+Pack 支持首次和追加备份，每次导入创建新的 `data/<版本>.lbp`，仅保存新增块，历史 Pack 不改写。写入逐块核对长度与 MD5，使用 `.lbp.incomplete-<guid>` 临时文件，完整尾部落盘并关闭句柄后无覆盖改名；失败保留残留供检查。全复用版本也有合法空 Pack。版本完整清单和块定义保持原 JSON 模型，块归属按首次引用的导入版本确定，而非从迁移/重排后的 Pack 文件名猜测。仓库级 `backup.lock` 句柄阻止同仓库正常并发备份。引用缺失、索引损坏、重复块、未登记块、已有同版本输出均拒绝继续写入。备份跨 JSON/Pack 并非事务，不能保证断电恢复；独立备份仍然必要。
+
+原 ZIP 实现留在代码中。普通 CLI 仍拒绝 1.x；请用 `convert-repository --source <1.x仓库> --destination <新目录> [--optimize]` 转换并在发布前完整验证所有版本，详见 `REPOSITORY-CONVERSION.md`。下面 `migrate-pack` 只适用于已经采用 2.0 元数据的 ZIP 仓库，不负责元数据升级。不得手改源版本号绕过检查，原仓库不得删除。
 
 迁移命令：`migrate-pack --source <旧仓库> --destination <不存在的新目录>`，支持 `--stats-file`。源只以 `FileAccess.Read` 打开，保持已有源文件的 `FileShare.Read` 句柄直到结束，阻止普通进程同时修改/删除；不要求更改源权限。拒绝同路径、父子嵌套、已有目标、源或父路径中的重解析点，以及源树中的重解析点。源数据不做原地修改、移动或删除。使用独立 `.incomplete-<guid>` 暂存目录，异常时保留诊断残留，不自动清理；只有全部检查通过才将暂存目录改名到目标。该发布不是断电事务保证，不能替代独立备份。
 
@@ -25,6 +29,6 @@ ZIP 兼容读取与原备份功能保留。Pack v1 目前只实现 ZIP → 新 P
 
 `benchmark-pack --zip-repo <ZIP根目录> --pack-repo <Pack根目录> --version <版本> --reports <新报告目录>` 对 Global/UI 两个 WAD 做只读、完整文件 MD5 校验的局部对照：ZIP 与 Pack 16/64/256/1024 KiB 间隙策略，第二轮倒序运行。缓存预算统一 2 GiB，结果写入 reports/results.json，冷热缓存和操作顺序未完全控制，因此只用于筛选策略，不替代 8 GiB 完整还原基准。
 
-按仓库标记检查格式，且仅在显式启用实验选项时允许 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB（首版单间隙 16 KiB、累计 64 KiB，第二版按上述参数）；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
+按仓库标记检查格式，普通入口只允许 Pack。保留 `--cache-gib 2/4/8`（默认 4），0 直接流式。批内按 Pack 路径、**精确偏移**排序。合并区间上限 8 MiB；超大块分段读取。原文件顺序、细粒度去重语义不变。`pack.file.read` / `pack.write` 记录下层流请求而不是物理盘流量，`pack.bulkRead` 是预取内嵌计时，`pack.mergedRanges/mergedChunks/gapBytes` 记录合并效果。传输缓冲区额外 8 MiB，元数据和 GC 不计入 payload 预算。ZIP 读窗口不用于 Pack。
 
 运行前检查磁盘空间；旧仓库约 75.7 GiB，完整转换另需相近空间。必须在新目录测试，不能将 output 或 stats 放进源仓库。测试报告应记录存储格式、预算、版本、盘符和实际路径。迁移同一机械盘会读写竞争，迁移耗时不作为恢复性能对比。

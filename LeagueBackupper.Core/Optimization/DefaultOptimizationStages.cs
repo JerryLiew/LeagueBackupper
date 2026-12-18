@@ -71,7 +71,7 @@ public sealed class FullRepositoryOptimizationValidation : IRepositoryOptimizati
             {
                 var pipeline = new DefaultPatchExtractPipelineBuilder(candidateRepository, "", validateOnly: true,
                     batchCacheBytes: context.Settings.VerificationCacheGiB * 1024L * 1024 * 1024,
-                    packGapKiB: context.Settings.PackGapKiB, enableExperimentalPack: true).Build();
+                    packGapKiB: context.Settings.PackGapKiB).Build();
                 pipeline.Extract(version);
                 if (!((ExtractedDataValidator)pipeline.ExtractedPatchDataProcessor).Identical)
                     throw new InvalidDataException($"Full-file hash validation failed: {version}");

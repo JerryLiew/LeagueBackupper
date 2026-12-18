@@ -37,7 +37,8 @@ public sealed class RepositoryOptimizer
         PackRepositoryMigration.EnsureSeparatePaths(source, destination);
         PackRepositoryMigration.EnsureSeparatePaths(source, workspace);
         PackRepositoryMigration.EnsureSeparatePaths(destination, workspace);
-        if (!Directory.Exists(source) || PackRepositoryMigration.IsPack(source)) throw new IOException("Optimization currently requires a ZIP source repository.");
+        if (!Directory.Exists(source)) throw new DirectoryNotFoundException(source);
+        if (PackRepositoryMigration.IsPack(source)) PackRepository.RequirePack(source);
         if (!string.Equals(Path.GetPathRoot(workspace), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase))
             throw new IOException("Workspace must be on the destination volume for rename publication.");
         if (Directory.Exists(workspace))

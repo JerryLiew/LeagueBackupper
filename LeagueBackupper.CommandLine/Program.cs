@@ -13,6 +13,12 @@ using LeagueBackupper.Core.Verification;
 using LeagueBackupper.Core.Pack;
 using Serilog;
 
+var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = english;
+System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = english;
+System.Globalization.CultureInfo.CurrentCulture = english;
+System.Globalization.CultureInfo.CurrentUICulture = english;
+
 LoggerConfiguration logger = new LoggerConfiguration()
         .MinimumLevel.Information()
         .Enrich.FromLogContext()
@@ -28,10 +34,8 @@ LoggerConfiguration logger = new LoggerConfiguration()
 // Test.MyStreamTest();
 // Test.Export();\
 
-foreach (var s in args)
-{
-    Console.WriteLine(s);
-}
+if (args.Length == 0 || args.Contains("--help"))
+    Console.WriteLine("Usage: LeagueBackupper.CommandLine <command> [options]\nExample: LeagueBackupper.CommandLine backup -g \"C:\\Games\\Game\" -r \"D:\\Backups\\League\"\nUse <command> --help for details.");
 
 // Shared.RepoInfo = new RepoInfo();
 // Shared.RepoInfo.Version = "1.0.0.0";
@@ -44,7 +48,7 @@ foreach (var s in args)
 
 int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePackOptions, BenchmarkPackOptions,
         AnalyzeLayoutOptions, MaterializeLayoutOptions, OptimizeRepositoryOptions, VerifyPackOptions,
-        VerifyRepositoryOptions>(args)
+        VerifyRepositoryOptions, ConvertRepositoryOptions, RepositoryStatsOptions>(args)
     .MapResult(
         (BackupOptions opts) => Backup(opts),
         (ExtractOptions opts) => Extract(opts),
@@ -55,6 +59,8 @@ int ret = Parser.Default.ParseArguments<BackupOptions, ExtractOptions, MigratePa
         (OptimizeRepositoryOptions opts) => OptimizeRepository(opts),
         (VerifyPackOptions opts) => VerifyPack(opts),
         (VerifyRepositoryOptions opts) => VerifyRepository(opts),
+        (ConvertRepositoryOptions opts) => ConvertRepository(opts),
+        (RepositoryStatsOptions opts) => RepositoryStats(opts),
         errs => 1);
 Log.CloseAndFlush();
 return ret;
@@ -64,33 +70,16 @@ return ret;
 [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(RepoInfo))]
 int Backup(BackupOptions options)
 {
+    if (string.IsNullOrWhiteSpace(options.GameFolder))
+    {
+        Console.Error.WriteLine("Backup requires --game-folder <Game directory>.");
+        return 1;
+    }
     using var statistics = StartStatistics("backup", options, options.GameFolder, options.RepoFolder, null, null);
     try
     {
-        if (PackRepositoryMigration.IsPack(options.RepoFolder))
-            throw new NotSupportedException("Pack v1 repositories are read-only. Backup was not started.");
-        if (!Directory.Exists(options.RepoFolder))
-        {
-            Log.Information($"RepoFolder {options.RepoFolder} does not exist. Creating directory...");
-            Directory.CreateDirectory(options.RepoFolder);
-        }
-
-        var infoFile = Path.Join(options.RepoFolder, "info.json");
-        if (!File.Exists(infoFile))
-        {
-            Log.Information($"InfoFile {infoFile} does not exist");
-            Log.Information("Empty repository, initializing...");
-            RepoInfo repoInfo = new RepoInfo();
-            repoInfo.Version = RepoInfo.CurrentFormatVersion;
-            string serialize = JsonSerializer.Serialize(repoInfo);
-            File.WriteAllText(infoFile, serialize);
-
-            Directory.CreateDirectory(Path.Combine(options.RepoFolder, "chunksinfo"));
-            Directory.CreateDirectory(Path.Combine(options.RepoFolder, "data"));
-            Directory.CreateDirectory(Path.Combine(options.RepoFolder, "patches"));
-        }
-
-        Shared.LoadRepoInfo(options.RepoFolder);
+        PackRepositoryMigration.EnsureSeparatePaths(options.GameFolder, options.RepoFolder);
+        if (statistics != null) statistics.Report.Context["storageFormat"] = "pack-v1";
         PatchBackupPipelineBuilder
             builder = new DefaultPatchBackupPipelineBuilder(options.GameFolder, options.RepoFolder);
         var backupPipeline = builder.Build();
@@ -133,6 +122,11 @@ static int test()
 
 int Extract(ExtractOptions options)
 {
+    if (!options.ValidateOnly && string.IsNullOrWhiteSpace(options.OutputFolder))
+    {
+        Console.Error.WriteLine("Specify --output-folder <directory> or use --validate-only.");
+        return 1;
+    }
     using var statistics = StartStatistics(options.ValidateOnly ? "validate" : "extract", options,
         null, options.RepoFolder, options.OutputFolder, options.PatchVersion);
     try
@@ -149,23 +143,16 @@ int Extract(ExtractOptions options)
             options.RepoFolder,
             options.OutputFolder,
             options.ValidateOnly,
-            !options.NoReadCache,
             options.CacheGiB * 1024L * 1024 * 1024,
-            options.PackGapKiB,
-            options.ExperimentalPack
+            options.PackGapKiB
         );
         PatchExtractPipeline pipeline = builder.Build();
         if (statistics != null)
         {
             statistics.Report.Context["batchCacheGiB"] = options.CacheGiB.ToString();
             statistics.Report.Context["storageFormat"] = isPack ? "pack-v1" : "zip";
-            statistics.Report.Context["experimentalPackEnabled"] = options.ExperimentalPack.ToString();
             statistics.Report.Context["packMergeGapKiB"] = options.PackGapKiB.ToString();
             statistics.Report.Context["batchReadOrder"] = isPack ? "pack-then-exact-offset" : "archive-then-central-directory-ordinal";
-            statistics.Report.Context["zipReadCache"] = isPack ? "not-used" : options.NoReadCache ? "disabled" : options.CacheGiB > 0 ? "source-ordered-fixed-window" : "adaptive-windowed";
-            statistics.Report.Context["zipReadCacheInitialWindowBytes"] = (options.CacheGiB > 0 ? ReadWindowCache.DefaultWindowSize : ReadWindowCache.DefaultInitialWindowSize).ToString();
-            statistics.Report.Context["zipReadCacheWindowBytes"] = ReadWindowCache.DefaultWindowSize.ToString();
-            statistics.Report.Context["zipReadCacheCapacityBytes"] = ReadWindowCache.DefaultCapacity.ToString();
         }
         var logPrefix = options.ValidateOnly ? "validate" : "extract";
         Log.Logger =
@@ -190,6 +177,18 @@ int Extract(ExtractOptions options)
         Log.Error(e.ToString());
         return 1;
     }
+}
+
+[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ConvertRepositoryOptions))]
+static int ConvertRepository(ConvertRepositoryOptions options)
+{
+    try
+    {
+        RepositoryConverter.Convert(options.Source, options.Destination, options.Optimize,
+            options.Workspace, options.CacheGiB, !options.NoStats, Console.WriteLine);
+        return 0;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }
 
 int MigratePack(MigratePackOptions options)
@@ -317,6 +316,34 @@ static int VerifyRepository(VerifyRepositoryOptions options)
         var report = new RepositoryVerifier(checks).Verify(options.Repository, new Progress<string>(Console.WriteLine));
         PrintVerificationReport(report);
         return report.Success ? 0 : 1;
+    }
+    catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+}
+
+[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(RepositoryStatsOptions))]
+static int RepositoryStats(RepositoryStatsOptions options)
+{
+    try
+    {
+        string? output = options.Output == null ? null : Path.GetFullPath(options.Output);
+        if (output != null)
+        {
+            PackRepositoryMigration.EnsureSeparatePaths(options.Repository, output);
+            if (Path.Exists(output)) throw new IOException("Report output must not exist.");
+        }
+        var stats = RepositoryStorageAnalyzer.Analyze(options.Repository);
+        Console.WriteLine($"Versions: {stats.Versions.Count}; files: {stats.FileCount}; original: {stats.OriginalBytes:N0} bytes");
+        Console.WriteLine($"Packs: {stats.PackCount}; Pack files: {stats.PackFileBytes:N0} bytes; unique payload: {stats.UniquePayloadBytes:N0} bytes");
+        Console.WriteLine($"Storage/original: {stats.StorageRatio:P2}; space saving: {stats.SpaceSavingRatio:P2} (Pack files only, not filesystem allocation)");
+        foreach (var pair in stats.Versions)
+            Console.WriteLine($"{pair.Key}: original={pair.Value.OriginalBytes:N0}; new={pair.Value.NewPayloadBytes:N0} bytes/{pair.Value.NewChunkCount:N0} chunks; historical-reuse={pair.Value.HistoricalReusedBytes:N0} bytes/{pair.Value.HistoricalReusedReferences:N0} references; within-version-reuse={pair.Value.WithinVersionReusedBytes:N0} bytes/{pair.Value.WithinVersionReusedReferences:N0} references");
+        if (output != null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            JsonSerializer.Serialize(stream, stats, new JsonSerializerOptions { WriteIndented = true });
+        }
+        return 0;
     }
     catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
 }

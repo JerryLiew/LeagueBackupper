@@ -21,70 +21,46 @@ public partial class MainWindow : Window
     private readonly RepositoryActions _actions;
     private bool _running;
     private string _operation = "";
-    private static readonly string[] Titles = ["仓库概览", "备份客户端", "还原与校验", "仓库维护", "关于与许可", "Rust 调试"];
-    private static readonly string[] Tools = ["一键优化", "分析布局", "按计划重排", "1.x 转换为 2.0", "1.x 转换并优化", "2.x ZIP 迁移到 Pack"];
+    private readonly Dictionary<object, (Control Page, string Key)> _pages = new();
 
-    public MainWindow()
+    public MainWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "LeagueBackupper", "settings.xml")) { }
+
+    internal MainWindow(string configFile)
     {
+        _configFile = configFile;
         InitializeComponent();
         _actions = new RepositoryActions(Log);
-        LeagueBackupper.Core.Core.SetLogger(Log, s => Log("警告 · " + s), s => Log("错误 · " + s));
+        LeagueBackupper.Core.Core.SetLogger(Log, s => Log(T("警告 · ", "Warning · ") + s), s => Log(T("错误 · ", "Error · ") + s));
         var assembly = typeof(App).Assembly;
         Product.Text = $"Windows  ·  {assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}" +
-            $"\n{assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright}    /    作者 JerryLiew";
-        Extension.IsVisible = PaidExtension.Included;
-        ExtensionInfo.Text = (Extension.IsVisible ? "此构建包含闭源原生模块。" : "标准版未包含闭源模块。") +
-            "仅在明确请求并同意协议后加载。免费备份、还原和维护不依赖此模块。";
-        Nav.SelectionChanged += (_, _) => Navigate();
+            $"\n{assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright}    /    JerryLiew";
+        _pages.Add(Nav.Items[0]!, (Overview, "LHistory"));
+        _pages.Add(Nav.Items[1]!, (BackupPage, "LBackup"));
+        _pages.Add(Nav.Items[2]!, (RestorePage, "LRestore"));
+        _pages.Add(Nav.Items[3]!, (OptimizePage, "LOptimize"));
+        _pages.Add(Nav.Items[4]!, (About, "LAbout"));
+        _pages.Add(ManageNav, (Manager, "LManage"));
+        _pages.Add(SettingsNav, (SettingsPage, "LSettings"));
+        _pages.Add(ExpertNav, (ToolsPage, "LExpert"));
+        _pages.Add(RustNav, (RustPage, "LRust"));
+        InitializeSettings();
         if (PaidExtension.DebugEnabled) InitializeRust();
-        else
-        {
-            Nav.Items.Remove(RustNav);
-            Body.Children.Remove(RustPage);
-        }
-        Nav.SelectedIndex = PaidExtension.DebugEnabled ? 5 : 0;
-        Tool.ItemsSource = Tools;
-        Tool.SelectionChanged += (_, _) =>
-        {
-            var action = (Maintenance)Tool.SelectedIndex;
-            PlanFile.IsVisible = action == Maintenance.Materialize;
-            ToolNote.Text = action switch
-            {
-                Maintenance.Analyze => "只读模拟布局，结果写入新的报告目录。",
-                Maintenance.Materialize => "按选定的布局计划创建新仓库。请使用与源仓库匹配的计划。",
-                Maintenance.Convert or Maintenance.ConvertOptimized => "直接填写 1.x ZIP 源路径，无需读取仓库。转换后校验全部版本，保留原仓库。",
-                Maintenance.Migrate => "只更换 2.x 仓库的容器，不升级 1.x 元数据。",
-                _ => "分析、选择布局、重排、验证并发布到新目录。请为新仓库和工作区预留空间。"
-            };
-        };
-        Tool.SelectedIndex = 0;
-        Repo.TextChanged += (_, _) => ClearOverview();
-        History.SelectionChanged += (_, _) => GoRestore.IsEnabled = History.SelectedIndex >= 0;
-        ClearOverview();
-        _timer.Tick += (_, _) => { Status.Text = $"{_operation}  ·  {_elapsed.Elapsed:hh\\:mm\\:ss}  ·  请勿关闭程序"; Flush(); };
+        else { Nav.Items.Remove(RustNav); Body.Children.Remove(RustPage); }
+        Nav.SelectionChanged += (_, _) => Navigate();
+        Tool.SelectionChanged += (_, _) => { if (!_binding) { Target.Text = PlanFile.Text = ""; UpdateTool(); } };
+        Translate();
+        Nav.SelectedItem = PaidExtension.DebugEnabled ? RustNav : _settings.Current.Length == 0 ? ManageNav : Nav.Items[0];
+        _timer.Tick += (_, _) => { Status.Text = $"{_operation}  ·  {_elapsed.Elapsed:hh\\:mm\\:ss}  ·  {T("请勿关闭程序", "Keep this window open")}"; Flush(); };
         Closing += (_, e) => { if (_running) e.Cancel = true; };
     }
 
     private void Navigate()
     {
-        int page = Nav.SelectedIndex;
-        if (page < 0) return;
-        Heading.Text = Titles[page];
-        Location.IsVisible = page == 5 ? UsesRepository : page != 4 || PaidExtension.Included;
-        RepoLabel.Text = page == 1 ? "备份仓库 · 新建或追加" : page == 3 ? "只读源仓库" : "仓库目录";
-        Read.IsVisible = page is 0 or 2;
-        Control[] pages = [Overview, BackupPage, RestorePage, ToolsPage, About, RustPage];
-        for (int i = 0; i < pages.Length; i++) pages[i].IsVisible = page == i;
+        if (Nav.SelectedItem == null || !_pages.TryGetValue(Nav.SelectedItem, out var selected)) return;
+        Heading.Text = Resources[selected.Key] as string;
+        foreach (var item in _pages.Values) item.Page.IsVisible = item.Page == selected.Page;
         Scroll.Offset = default;
-    }
-
-    private void ClearOverview()
-    {
-        Count.Text = Original.Text = Stored.Text = Saving.Text = "—";
-        Summary.Text = "选择目录并读取仓库，或从新建备份开始。读取只查看版本元数据。";
-        History.ItemsSource = Versions.ItemsSource = null;
-        History.IsVisible = GoRestore.IsVisible = false;
-        Restore.IsEnabled = Validate.IsEnabled = false;
     }
 
     private static string Size(long? bytes)
@@ -95,27 +71,6 @@ public partial class MainWindow : Window
         int i = 0;
         while (n >= 1024 && i < units.Length - 1) { n /= 1024; i++; }
         return $"{n:0.#} {units[i]}";
-    }
-
-    private void ShowInfo(RepoInfo info, RepositoryStorageStatistics? scan)
-    {
-        var stats = scan ?? info.StorageStatistics;
-        var versions = info.PatchVersions!.AsEnumerable().Reverse().ToArray();
-        Count.Text = versions.Length.ToString();
-        Original.Text = Size(stats?.OriginalBytes);
-        Stored.Text = Size(stats?.PackFileBytes);
-        Saving.Text = stats?.SpaceSavingRatio?.ToString("P1") ?? "—";
-        Summary.Text = $"格式 {info.Version}  ·  按导入时间倒序  ·  " + (scan != null ? "只读扫描结果" :
-            stats == null ? "暂无统计，可重新统计" : "缓存统计，可能过期");
-        Versions.ItemsSource = versions;
-        History.ItemsSource = versions.Select(v =>
-        {
-            var s = stats?.Versions.GetValueOrDefault(v);
-            var deps = info.PatchDependencies?.GetValueOrDefault(v);
-            return $"{v}     原始 {Size(s?.OriginalBytes)}     新增 {Size(s?.NewPayloadBytes)}     依赖 {deps?.Count.ToString() ?? "—"} 版";
-        }).ToArray();
-        History.IsVisible = GoRestore.IsVisible = Restore.IsEnabled = Validate.IsEnabled = versions.Length > 0;
-        History.SelectedIndex = Versions.SelectedIndex = versions.Length > 0 ? 0 : -1;
     }
 
     private void GoBackup(object? sender, RoutedEventArgs e) => Nav.SelectedIndex = 1;
@@ -136,10 +91,16 @@ public partial class MainWindow : Window
                 case "game": Game.Text = path; break;
                 case "output": Output.Text = Path.Combine(path, "Restored-" + Versions.SelectedItem); break;
                 case "target": Target.Text = Path.Combine(path, Tool.SelectedIndex == 1 ? "LayoutReports" : "NewRepository"); break;
-                default: Repo.Text = path; break;
+                case "optimize": Optimized.Text = Path.Combine(path, "OptimizedRepository"); break;
+                default:
+                    path = Absolute(path);
+                    if (!_settings.Repositories.Contains(path, StringComparer.OrdinalIgnoreCase)) _settings.Repositories.Add(path);
+                    _settings.Current = _settings.Repositories.First(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    Execute(Reload, e);
+                    break;
             }
         }
-        catch (Exception error) { Log(error.Message); Flush(); }
+        catch (Exception error) { Status.Text = error.Message; Log(error.Message); Flush(); }
     }
 
     private void Log(string text)
@@ -164,8 +125,8 @@ public partial class MainWindow : Window
     {
         var dialog = new Window { Title = _operation, Width = 560, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var accept = new Button { Content = paid ? "同意协议并仅运行本次" : "确认执行", Classes = { "primary" } };
-        var cancel = new Button { Content = "取消", IsCancel = true };
+        var accept = new Button { Content = paid ? T("同意协议并仅运行本次", "Agree and run once") : T("确认执行", "Confirm"), Classes = { "primary" } };
+        var cancel = new Button { Content = T("取消", "Cancel"), IsCancel = true };
         accept.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
         dialog.Content = new StackPanel { Margin = new Thickness(24), Spacing = 18, Children =
@@ -182,57 +143,67 @@ public partial class MainWindow : Window
         if (_running || sender is not Button button) return;
         _running = Busy.IsVisible = Busy.IsIndeterminate = true;
         Nav.IsEnabled = Body.IsEnabled = false;
-        _operation = button == Maintain ? Tools[Tool.SelectedIndex] : button.Content!.ToString()!;
+        _operation = (button == Maintain ? Tool.SelectedItem : button.Content)?.ToString() ?? T("加载仓库", "Load repository");
         _elapsed.Restart();
         _timer.Start();
         Log(_operation);
         try
         {
-            string repo = button == RustRun ? "" : Absolute(Repo.Text);
+            string repo = _settings.Current;
             if (button == RustRun) await RunRust();
-            else if (button == Read || button == Stats || button == Backup)
+            else if (button == Reload || button == RemoveRepo || button == Stats)
             {
-                if (button == Backup)
+                if (button == RemoveRepo)
                 {
-                    string game = Absolute(Game.Text);
-                    if (!await Confirm($"客户端：{game}\n\n将创建或追加到：{repo}\n\n请确认仓库路径并保留独立备份。")) throw new OperationCanceledException();
-                    ClearOverview();
-                    await Task.Run(() => RepositoryActions.Backup(game, repo));
-                    Log("备份管线已完成，正在刷新仓库。");
+                    if (!await Confirm(T("仅从本机列表移除，不删除文件：", "Remove from this list only. Files will not be deleted: ") + repo)) throw new OperationCanceledException();
+                    _settings.Repositories.Remove(repo);
+                    _settings.Current = _settings.Repositories.FirstOrDefault() ?? "";
                 }
-                else ClearOverview();
-                var info = await Task.Run(() => Open(repo));
-                var stats = button == Stats ? await Task.Run(() => RepositoryStorageAnalyzer.Analyze(repo)) : null;
-                ShowInfo(info, stats);
-                if (button == Backup) Nav.SelectedIndex = 0;
+                SaveSettings();
+                await LoadCurrent(button == Stats);
+            }
+            else if (repo.Length == 0) throw new InvalidOperationException(T("请先选择仓库。", "Select a repository first."));
+            else if (button == Backup)
+            {
+                string game = Absolute(Game.Text);
+                if (!await Confirm(T($"客户端：{game}\n将创建或追加到：{repo}", $"Client: {game}\nCreate or append to: {repo}"))) throw new OperationCanceledException();
+                SaveSettings();
+                await Task.Run(() => RepositoryActions.Backup(game, repo));
+                Log(T("备份已完成，正在刷新。", "Backup completed. Refreshing."));
+                await LoadCurrent();
+                Nav.SelectedIndex = 0;
             }
             else if (button == Verify)
             {
                 bool payload = Payload.IsChecked == true;
                 await Task.Run(() => _actions.Verify(repo, payload));
             }
-            else if (button == Maintain)
+            else if (button == Maintain || button == Optimize)
             {
-                var action = (Maintenance)Tool.SelectedIndex;
-                string target = Absolute(Target.Text);
+                if (button == Maintain && !_settings.Expert) throw new InvalidOperationException();
+                var action = button == Optimize ? Maintenance.Optimize : (Maintenance)Tool.SelectedIndex;
+                string target = Absolute(button == Optimize ? Optimized.Text : Target.Text);
                 string? plan = PlanFile.Text;
-                if (!await Confirm($"只读源：{repo}\n\n新目标：{target}\n\n可能创建同级工作目录。")) throw new OperationCanceledException();
+                if (!await Confirm(T($"只读源：{repo}\n新目标：{target}\n可能耗时数小时，请为副本和临时文件留足空间。", $"Read-only source: {repo}\nNew destination: {target}\nAllow hours and sufficient space for the copy and temporary files."))) throw new OperationCanceledException();
                 await Task.Run(() => _actions.Maintain(action, repo, target, plan));
             }
-            else if (button == Extension)
-                Log(await PaidExtension.RequestAsync(repo, terms => Confirm($"闭源原生代码具有当前进程权限，并可请求仓库统计和版本号：{repo}\n\n{terms}", true)));
             else if (button == Restore || button == Validate)
             {
-                string version = Versions.SelectedItem as string ?? throw new InvalidOperationException("请先读取仓库并选择版本。");
-                if (Cache.Value is not decimal n || n != decimal.Truncate(n) || n < 0 || n > 64) throw new ArgumentException("缓存请输入 0 到 64 的整数。");
+                string version = Versions.SelectedItem as string ?? throw new InvalidOperationException(T("请选择版本。", "Select a version."));
+                int n = _settings.Expert ? _settings.CacheGiB : 4;
                 string? output = button == Restore ? Absolute(Output.Text) : null;
-                if (output != null && !await Confirm($"版本：{version}\n仓库：{repo}\n\n新目录：{output}")) throw new OperationCanceledException();
+                if (output != null && !await Confirm(T($"版本：{version}\n仓库：{repo}\n新目录：{output}", $"Version: {version}\nRepository: {repo}\nDestination: {output}"))) throw new OperationCanceledException();
                 await Task.Run(() => Extract(repo, version, (int)n, output));
             }
-            Status.Text = button == RustRun ? "调试完成 · 结果区耗时不含协议确认" : $"{_operation}完成  ·  {_elapsed.Elapsed.TotalSeconds:N1} 秒";
+            Status.Text = T($"{_operation}完成 · {_elapsed.Elapsed.TotalSeconds:N1} 秒", $"{_operation} completed · {_elapsed.Elapsed.TotalSeconds:N1} s");
         }
-        catch (OperationCanceledException) { Status.Text = "已取消"; }
-        catch (Exception error) { Status.Text = _operation + "失败"; Log(error.GetBaseException().Message); }
+        catch (OperationCanceledException) { Status.Text = T("已取消", "Cancelled"); }
+        catch (Exception error)
+        {
+            Status.Text = _operation + T("失败，请查看详细日志。", " failed. See the log for details.");
+            Details.IsChecked = true;
+            Log(error.GetBaseException().Message);
+        }
         finally
         {
             _timer.Stop();

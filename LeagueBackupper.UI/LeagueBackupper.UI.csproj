@@ -10,6 +10,7 @@
     <FileVersion>$(Ver)</FileVersion>
     <Company>MajorPunk</Company>
     <Authors>JerryLiew</Authors>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Copyright>Copyright © MajorPunk 2026</Copyright>
     <RepositoryUrl>https://github.com/JerryLiew/LeagueBackupper</RepositoryUrl>
     <AvaloniaVersion>12.2.1</AvaloniaVersion>
@@ -18,16 +19,18 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj" />
+    <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
   </ItemGroup>
-  <ItemGroup Condition="'$(PaidDll)' != '' Or '$(PaidTerms)' != ''">
+  <ItemGroup Condition="'$(MonolithDebug)' == 'true'">
     <EmbeddedResource Include="$(PaidDll)" LogicalName="MonolithEngine.dll" />
     <EmbeddedResource Include="$(PaidTerms)" LogicalName="PaidTerms.txt" />
   </ItemGroup>
-  <Target Name="CheckExtension" BeforeTargets="PrepareForBuild" Condition="'$(PaidDll)' != '' Or '$(PaidTerms)' != ''">
+  <Target Name="CheckExtension" BeforeTargets="PrepareForBuild" Condition="'$(MonolithDebug)' == 'true' Or '$(PaidDll)' != '' Or '$(PaidTerms)' != ''">
+    <Error Condition="'$(MonolithDebug)' != 'true'" Text="Native modules are restricted to explicit development builds (MonolithDebug=true)." />
     <Error Condition="!Exists('$(PaidDll)') Or !Exists('$(PaidTerms)')" Text="PaidDll and PaidTerms must be supplied together." />
   </Target>
 </Project>

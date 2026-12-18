@@ -27,10 +27,10 @@ public class JsonPatchManager : PatchManager
 {
     private readonly string _patchStorageFolder;
 
-    public JsonPatchManager(string patchStorageFolder)
+    public JsonPatchManager(string patchStorageFolder, bool createDirectory = true)
     {
         _patchStorageFolder = patchStorageFolder;
-        if (!Directory.Exists(patchStorageFolder))
+        if (createDirectory && !Directory.Exists(patchStorageFolder))
         {
             Log.Warn("The patch storage folder does not exists, Create it automatically.");
             Directory.CreateDirectory(patchStorageFolder);

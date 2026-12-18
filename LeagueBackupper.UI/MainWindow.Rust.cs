@@ -19,26 +19,30 @@ public partial class MainWindow
     private void InitializeRust()
     {
         RustNav.IsVisible = true;
-        RustModule.Text = $"内嵌 DLL  ·  {RuntimeInformation.ProcessArchitecture}  ·  PID {Environment.ProcessId}";
+
         RustFunction.ItemsSource = Symbols;
         RustFunction.SelectionChanged += (_, _) =>
         {
             RustNumbers.IsVisible = SelectedFunction == Function.SavedBytes;
             RustHost.IsVisible = SelectedFunction is Function.Report or Function.Legacy;
             RustText.IsVisible = SelectedFunction == Function.Report;
-            RustHint.Text = SelectedFunction switch
-            {
-                Function.SavedBytes => "计算节省字节数：original − stored。无需仓库，负数参数会触发 Rust 错误码 1。",
-                Function.Abi => "查询接口版本，无需参数。当前宿主支持 ABI 1。",
-                Function.Report => "测试中文报告与双向回调：统计 → 版本号 → UTF-8 报告。真实仓库会只读扫描元数据。",
-                _ => "兼容入口：仅请求统计回调，不生成报告。"
-            };
-            if (Nav.SelectedIndex == 5) Location.IsVisible = UsesRepository;
+            UpdateRustHint();
         };
-        RustMock.IsCheckedChanged += (_, _) => { if (Nav.SelectedIndex == 5) Location.IsVisible = UsesRepository; };
         RustFunction.SelectedIndex = 0;
         RustHistory.SelectionChanged += (_, _) => ShowRustCall();
         ShowRustCall();
+    }
+
+    private void UpdateRustHint()
+    {
+        RustModule.Text = T("内嵌 DLL", "Embedded DLL") + $" · {RuntimeInformation.ProcessArchitecture} · PID {Environment.ProcessId}";
+        RustHint.Text = SelectedFunction switch
+            {
+                Function.SavedBytes => T("计算节省字节数：original − stored。无需仓库，负数参数会触发 Rust 错误码 1。", "Calculate original minus stored. Negative inputs trigger Rust error 1."),
+                Function.Abi => T("查询接口版本，无需参数。当前宿主支持 ABI 1。", "Query the interface version. This host supports ABI 1."),
+                Function.Report => T("测试中文报告与双向回调：统计 → 版本号 → UTF-8 报告。真实仓库会只读扫描元数据。", "Test callbacks: statistics → version → UTF-8 report. Real repositories are scanned read-only."),
+                _ => T("兼容入口：仅请求统计回调，不生成报告。", "Legacy statistics callback without a report.")
+            };
     }
 
     private void RustPreset(object? sender, RoutedEventArgs e) =>
@@ -55,8 +59,8 @@ public partial class MainWindow
         string input = function switch
         {
             Function.SavedBytes => $"original={RustOriginal.Text}, stored={RustStored.Text}",
-            Function.Abi => "无参数",
-            _ => (UsesRepository ? $"仓库：{Repo.Text}" : "模拟宿主") + (function == Function.Report ? $" · title={RustTitle.Text}" : "")
+            Function.Abi => T("无参数", "No parameters"),
+            _ => (UsesRepository ? $"{_settings.Current}" : T("模拟宿主", "Mock host")) + (function == Function.Report ? $" · title={RustTitle.Text}" : "")
         };
         var clock = new Stopwatch();
         var trace = new StringBuilder();
@@ -64,39 +68,39 @@ public partial class MainWindow
         {
             if (trace.Length < 16384) trace.AppendLine($"+{clock.Elapsed.TotalMilliseconds:F2} ms  {message}");
         }
-        string state = "成功", color = "#6DE5C6", output = "";
+        string state = T("成功", "Success"), color = "#6DE5C6", output = "";
         try
         {
             long original = 0, stored = 0;
             if (function == Function.SavedBytes && (!long.TryParse(RustOriginal.Text, out original) || !long.TryParse(RustStored.Text, out stored)))
-                throw new ArgumentException("请输入 64 位有符号整数。");
+                throw new ArgumentException(T("请输入 64 位有符号整数。", "Enter signed 64-bit integers."));
             string title = RustTitle.Text ?? "";
             if (function == Function.Report && Encoding.UTF8.GetByteCount(title) is 0 or > 4096)
-                throw new ArgumentException("报告标题须为 1–4096 个 UTF-8 字节。");
+                throw new ArgumentException(T("报告标题须为 1–4096 个 UTF-8 字节。", "The title must be 1–4096 UTF-8 bytes."));
             var request = new PaidExtension.Probe(function, original, stored, title, !UsesRepository, Trace);
-            var repository = UsesRepository ? RepositoryActions.Absolute(Repo.Text) : "";
+            var repository = UsesRepository ? RepositoryActions.Absolute(_settings.Current) : "";
             output = await PaidExtension.DebugAsync(repository, async terms =>
             {
-                bool agreed = await Confirm($"将调用 {symbol}，原生代码拥有当前进程权限。\n{input}\n\n{terms}", true);
+                bool agreed = await Confirm(T($"将调用 {symbol}，原生代码拥有当前进程权限。", $"Call {symbol} with full process permissions.") + $"\n{input}\n\n{terms}", true);
                 if (agreed) clock.Start();
                 return agreed;
             }, request);
         }
         catch (OperationCanceledException)
         {
-            state = "取消"; color = "#FFD58B"; output = "已取消调用。";
+            state = T("取消", "Cancelled"); color = "#FFD58B"; output = T("已取消调用。", "Call cancelled.");
             throw;
         }
         catch (Exception error)
         {
-            state = "失败"; color = "#FFAAA3"; output = error.ToString();
+            state = T("失败", "Failed"); color = "#FFAAA3"; output = error.ToString();
             throw;
         }
         finally
         {
             clock.Stop();
             var label = $"{DateTime.Now:HH:mm:ss}  {state} · {symbol} · {clock.Elapsed.TotalMilliseconds:F2} ms";
-            _calls.Insert(0, (label, $"{output}\n\n请求  {symbol} · {input}\n{trace}", color));
+            _calls.Insert(0, (label, $"{output}\n\n{T("请求", "Request")}  {symbol} · {input}\n{trace}", color));
             if (_calls.Count > 20) _calls.RemoveAt(20);
             RustHistory.ItemsSource = _calls.Select(c => c.Label).ToArray();
             RustHistory.SelectedIndex = 0;
@@ -110,9 +114,9 @@ public partial class MainWindow
         int index = RustHistory.SelectedIndex;
         bool available = index >= 0 && index < _calls.Count;
         RustCopy.IsEnabled = RustClear.IsEnabled = available;
-        RustStatus.Text = available ? _calls[index].Label : "等待调用";
+        RustStatus.Text = available ? _calls[index].Label : T("等待调用", "Waiting for a call");
         RustStatus.Foreground = Brush.Parse(available ? _calls[index].Color : "#A4BDCF");
-        RustOutput.Text = available ? _calls[index].Details : "选择接口并运行。这里会显示返回值、参数和调用轨迹。";
+        RustOutput.Text = available ? _calls[index].Details : T("选择接口并运行。这里会显示返回值、参数和调用轨迹。", "Run a function to see the result, parameters and trace.");
         RustOutput.CaretIndex = 0;
     }
 
@@ -127,9 +131,9 @@ public partial class MainWindow
     {
         try
         {
-            if (Clipboard == null) throw new InvalidOperationException("剪贴板不可用。");
+            if (Clipboard == null) throw new InvalidOperationException(T("剪贴板不可用。", "Clipboard unavailable."));
             await Clipboard.SetTextAsync($"{RustStatus.Text}\n{RustOutput.Text}");
-            Status.Text = "已复制调用详情";
+            Status.Text = T("已复制调用详情", "Call details copied");
         }
         catch (Exception error) { Log(error.Message); Flush(); }
     }

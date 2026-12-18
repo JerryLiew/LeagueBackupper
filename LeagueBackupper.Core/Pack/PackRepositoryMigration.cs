@@ -42,6 +42,10 @@ public static class PackRepositoryMigration
     }
 
     public static void Migrate(string source, string destination, Action<string>? progress = null)
+        => MigrateCore(source, destination, progress, null);
+
+    internal static void MigrateCore(string source, string destination, Action<string>? progress,
+        Action<string>? beforePublish)
     {
         source = Path.GetFullPath(source); destination = Path.GetFullPath(destination);
         EnsureSeparatePaths(source, destination);
@@ -104,6 +108,11 @@ public static class PackRepositoryMigration
                 Format = "LeagueBackupper.Pack", Version = 1, MigrationVerifiedUtc = DateTimeOffset.UtcNow,
                 Source = source, PackCount = packIndex, UniqueChunks = entries.Count
             }, new JsonSerializerOptions { WriteIndented = true }));
+            beforePublish?.Invoke(staging);
+            if (beforePublish == null && System.Version.TryParse(JsonSerializer.Deserialize<RepoInfo>(File.ReadAllText(Path.Combine(staging, "info.json")))!.Version, out var format) && format.Major == 2)
+                RepositoryStorageAnalyzer.Record(staging);
+            if (!before.OrderBy(p => p.Key).SequenceEqual(Snapshot(source).OrderBy(p => p.Key)))
+                throw new IOException("Source changed before publication.");
             Directory.Move(staging, destination);
             progress?.Invoke($"Published verified Pack repository: {destination}");
         }

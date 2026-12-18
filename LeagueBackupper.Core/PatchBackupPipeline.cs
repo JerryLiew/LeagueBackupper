@@ -9,29 +9,49 @@ namespace LeagueBackupper.Core;
 
 public class PatchBackupPipeline
 {
-    public event Action<string> ClientVersionFetched;
+    public event Action<string>? ClientVersionFetched;
     private readonly ClientDataProvider _clientDataProvider;
     private readonly PatchManager _patchManager;
     private readonly PatchFileDataStorager _patchFileDataStorager;
+    private readonly Func<IDisposable>? _beginBackup;
     private Stopwatch _timeCounter = new Stopwatch();
 
     public PatchBackupPipeline(ClientDataProvider clientDataProvider, PatchManager patchManager,
-        PatchFileDataStorager patchFileDataStorager)
+        PatchFileDataStorager patchFileDataStorager, Func<IDisposable>? beginBackup = null)
     {
         _clientDataProvider = clientDataProvider;
         _patchManager = patchManager;
         _patchFileDataStorager = patchFileDataStorager;
+        _beginBackup = beginBackup;
     }
 
     public void Backup()
+    {
+        IDisposable? repositoryLock = null;
+        try
+        {
+            repositoryLock = _beginBackup?.Invoke();
+            BackupCore();
+        }
+        finally
+        {
+            try { (_patchFileDataStorager as IDisposable)?.Dispose(); }
+            finally { repositoryLock?.Dispose(); }
+        }
+    }
+
+    private void BackupCore()
     {
         using var operation = PerformanceStatistics.Current?.Measure("backup.total");
         //get client information.
         Log.Info("Start backup.");
         _timeCounter.Start();
         var clientVersion = _clientDataProvider.GetClientVersion();
+        if (string.IsNullOrWhiteSpace(clientVersion) || Path.GetFileName(clientVersion) != clientVersion ||
+            clientVersion.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException("Invalid client version.");
         if (PerformanceStatistics.Current is { } statistics) statistics.Report.Context["version"] = clientVersion;
-        ClientVersionFetched(clientVersion);
+        ClientVersionFetched?.Invoke(clientVersion);
         Log.Info($"Client Version:{clientVersion}");
         bool exists = _patchManager.ContainsPatch(clientVersion);
         if (exists)
@@ -84,6 +104,9 @@ public class PatchBackupPipeline
         Shared.RepoInfo.PatchDependencies[clientVersion] = dependencies;
         orderedVersions.Add(clientVersion);
         Shared.RepoInfo.PatchVersions = orderedVersions;
+        Shared.RepoInfo.StorageStatistics = _patchFileDataStorager.StorageStatistics;
+        Shared.RepoInfo.BackupTimesUtc ??= new();
+        Shared.RepoInfo.BackupTimesUtc[clientVersion] = DateTimeOffset.UtcNow;
         Shared.SaveRepoInfo();
         Log.Info($"Backup Finished.TimeCost:{_timeCounter.Elapsed:mm\\mss\\s}");
     }

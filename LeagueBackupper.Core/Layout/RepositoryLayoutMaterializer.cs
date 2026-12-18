@@ -4,6 +4,7 @@ using System.Text.Json;
 using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.Diagnostics;
 using LeagueBackupper.Core.MultiChunkFile;
+using LeagueBackupper.Core.MultiChunkFileDataStorage.DataBlock;
 using LeagueBackupper.Core.Pack;
 
 namespace LeagueBackupper.Core.Layout;
@@ -13,6 +14,10 @@ public static class RepositoryLayoutMaterializer
     private sealed record PlannedChunk(string Hash, long Length, int Container, long Offset);
 
     public static void Run(string source, string planPath, string destination, Action<string>? progress = null, int cacheGiB = 4)
+        => RunCore(source, planPath, destination, progress, cacheGiB, null);
+
+    internal static void RunCore(string source, string planPath, string destination, Action<string>? progress,
+        int cacheGiB, Action<string>? beforePublish)
     {
         if (cacheGiB < 1 || cacheGiB > 64) throw new ArgumentOutOfRangeException(nameof(cacheGiB));
         long cacheBytes = cacheGiB * 1024L * 1024 * 1024;
@@ -21,7 +26,8 @@ public static class RepositoryLayoutMaterializer
         PackRepositoryMigration.EnsureSeparatePaths(source, planPath);
         PackRepositoryMigration.EnsureSeparatePaths(destination, planPath);
         if (Directory.Exists(destination) || File.Exists(destination)) throw new IOException("Destination must not exist.");
-        if (PackRepositoryMigration.IsPack(source)) throw new InvalidDataException("Expected a ZIP source.");
+        bool isPack = PackRepositoryMigration.IsPack(source);
+        if (isPack) PackRepository.RequirePack(source);
         foreach (string item in Directory.EnumerateFileSystemEntries(source, "*", SearchOption.AllDirectories))
             if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0) throw new IOException("Source contains a reparse point.");
         using var locks = new PackRepositoryMigration.SourceReadLocks(source);
@@ -30,7 +36,9 @@ public static class RepositoryLayoutMaterializer
         string planHash = Convert.ToHexString(SHA256.HashData(planLock));
         planLock.Position = 0;
         using var reader = new StreamReader(planLock, leaveOpen: true);
-        if (reader.ReadLine() != "Hash\tLength\tContainer\tOffset\tSourceZip\tSourceOrdinalOffset")
+        string? header = reader.ReadLine();
+        if (header != "Hash\tLength\tContainer\tOffset\tSourceContainer\tSourceOffset" &&
+            header != "Hash\tLength\tContainer\tOffset\tSourceZip\tSourceOrdinalOffset")
             throw new InvalidDataException("Unexpected plan header.");
         var plan = new List<PlannedChunk>();
         var lengths = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -51,15 +59,28 @@ public static class RepositoryLayoutMaterializer
             plan.Add(new PlannedChunk(fields[0], length, container, position));
         }
         if (plan.Count == 0) throw new InvalidDataException("Empty plan.");
-        using var zip = new ZipFilesChunkDataProvider(true, true).WithFolder(Path.Combine(source, "data"));
-        zip.Init("layout-materialization");
-        var available = zip.GetAllDataBlockInfo();
+        ChunkDataProvider provider;
+        Func<string, (string Archive, long Order)> readOrder;
+        if (isPack)
+        {
+            var pack = new PackChunkDataProvider(Path.Combine(source, "data"));
+            provider = pack; readOrder = pack.GetReadOrder;
+        }
+        else
+        {
+            var zip = new ZipFilesChunkDataProvider(true, true).WithFolder(Path.Combine(source, "data"));
+            provider = zip; readOrder = zip.GetReadOrder;
+        }
+        using var sourceProvider = provider;
+        provider.Init("layout-materialization");
+        var available = provider.GetAllDataBlockInfo();
         if (available.Count != lengths.Count) throw new InvalidDataException("Plan must contain every source chunk exactly once.");
         foreach (var chunk in plan)
         {
             // Entry lengths are checked against the manifest-sized input while reading;
             // the existing ZIP descriptor reports compressed size and is not used here.
-            if (!zip.TryGetDataBlockInfo(chunk.Hash, out _)) throw new InvalidDataException("Plan references an unknown source chunk.");
+            if (!provider.TryGetDataBlockInfo(chunk.Hash, out var descriptor) || (isPack && descriptor!.Size != chunk.Length))
+                throw new InvalidDataException("Plan references an unknown source chunk or length mismatch.");
         }
         PackRepositoryMigration.VerifyManifests(source, lengths);
         string staging = destination + ".incomplete-" + Guid.NewGuid().ToString("N");
@@ -74,7 +95,7 @@ public static class RepositoryLayoutMaterializer
                     File.Copy(path, Path.Combine(staging, directory, Path.GetFileName(path)), false);
             }
             File.Copy(Path.Combine(source, "info.json"), Path.Combine(staging, "info.json"), false);
-            using var batch = new BatchChunkDataProvider(zip, cacheBytes, zip.GetReadOrder);
+            using var batch = new BatchChunkDataProvider(provider, cacheBytes, readOrder);
             foreach (var group in plan.GroupBy(c => c.Container))
             {
                 var definitions = group.Select(c => new ChunkInfo { Hash = c.Hash, Length = c.Length }).ToArray();
@@ -105,6 +126,11 @@ public static class RepositoryLayoutMaterializer
                 Format = "LeagueBackupper.Pack", Version = 1, Layout = "batch-affinity-plan", PlanSha256 = planHash,
                 Source = source, UniqueChunks = plan.Count, PackCount = container + 1, VerifiedUtc = DateTimeOffset.UtcNow
             }, new JsonSerializerOptions { WriteIndented = true }));
+            beforePublish?.Invoke(staging);
+            if (beforePublish == null && System.Version.TryParse(JsonSerializer.Deserialize<RepoInfo>(File.ReadAllText(Path.Combine(staging, "info.json")))!.Version, out var format) && format.Major == 2)
+                RepositoryStorageAnalyzer.Record(staging);
+            if (!before.OrderBy(p => p.Key).SequenceEqual(PackRepositoryMigration.Snapshot(source).OrderBy(p => p.Key)))
+                throw new IOException("Source changed before publication.");
             Directory.Move(staging, destination);
             progress?.Invoke($"Published verified reordered repository: {destination}");
         }

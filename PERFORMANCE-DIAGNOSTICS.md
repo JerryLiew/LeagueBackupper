@@ -1,5 +1,13 @@
 # 性能诊断（只统计，不改变备份格式或 I/O 策略）
 
+## 2.0 Pack 正式路径
+
+普通 backup/extract/validate 已切换 Pack。`--cache-gib` 默认 4，0–64，0 为 Pack 直接流式；不再提供 ZIP 的 `--no-read-cache` 或 Pack 实验门禁。缓存预算之外仍有全仓库索引、清单、排序对象、8 MiB 传输缓冲及 GC。
+
+Pack 按容器路径/精确偏移预取；`pack.file.read` / `pack.write` 记录底层流读写，`pack.bulkRead` / `pack.mergedRanges` / `pack.mergedChunks` / `pack.gapBytes` 记录批读取。备份有 `backup.scanExistingPackDirectories`、`backup.packEntryWrite`、`backup.packFinalize` 计时和 `repository.packFilesScanned`、`pack.entriesCreated` 计数。新增块写入再次核对 MD5，不把这部分校验耗时隐藏成免费操作。历史块归属校验读取历史 JSON，有随版本数增长的启动成本。
+
+**下方 ZIP 优化轮次及 ZIP 专用参数是历史实现记录，不代表当前普通 CLI 行为；旧代码保留用于维护和显式对照。** 通用统计解释仍适用，历史 ZIP 性能不等于 Pack 性能。
+
 ## 第四轮优化：GiB 级分批预取
 
 `extract --cache-gib 2` / `--cache-gib 4` / `--cache-gib 8` 设置数据缓存预算，默认 4 GiB，接受 0–64 的整数，0 关闭批量缓存，回到自适应窗口路径。`--no-read-cache` 只关闭 ZIP 小窗口；若需要无批次无窗口的惰性读取基线，请同时传 `--cache-gib 0 --no-read-cache`。预算不是整个进程内存上限：清单、字典、排序临时对象、ZIP 元数据、8 MiB 读窗口及 GC 均额外占用。不会按可用内存自动降低配置，请预留足够内存。
@@ -62,7 +70,7 @@ dotnet build 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\League
 5. GC/分配统计包含诊断自身成本。每次 Read/Write、哈希和查重均计时会增加开销，特别是微小块；用 `--no-stats` 在独立相同输入上对照，不把仪表化运行当作最终优化基准。
 6. 不保存逐块轨迹或额外全量哈希集合；仅聚合并保留每文件数据。正常完成或捕获异常后写一次 JSON，无逐块诊断日志；强杀/断电可能没有报告。报告自身序列化/写入不计入最终样本。
 7. 第一轮优化后，extract 使用 `SequentialChunkStream` 按需打开一个非空块，读完立即释放；不再提前打开全部 Entry。因此 Entry 打开耗时转移到 `extract.processOutput` 内，不能只比较 `resolveAndOpenChunks` 来认定提速。零长度块不打开 Entry。拆块、ZIP 格式、Provider 缓存生命周期不变。
-8. 原有备份异常返回 0 的行为也保留；诊断请看报告的 `Status` 和 `Error`，不要只看备份退出码。
+8. 当前备份异常返回 1；仍应同时检查报告的 `Status` 和 `Error`，不要只看吞吐数字。
 
 ## 测试与反馈建议
 

@@ -13,16 +13,18 @@ internal enum Maintenance { Optimize, Analyze, Materialize, Convert, ConvertOpti
 
 internal sealed class RepositoryActions(Action<string> log) : IProgress<string>
 {
+    private static string Message(string zh, string en) => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? zh : en;
+
     public void Report(string value) => log(value);
 
     public static string Absolute(string? input)
     {
         string path = input?.Trim() ?? "";
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\?\") || path.StartsWith(@"\\.\"))
-            throw new ArgumentException("请选择文件夹或输入完整的 Windows 路径。");
+            throw new ArgumentException(Message("请选择文件夹或输入完整的 Windows 路径。", "Choose a folder or enter a full Windows path."));
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Path.GetPathRoot(full) == full || full.Split('\\').Any(part => part.EndsWith(' ') || part.EndsWith('.')))
-            throw new ArgumentException("请指定非根目录，并避免以空格或句点结尾的目录名。");
+            throw new ArgumentException(Message("请指定非根目录，并避免以空格或句点结尾的目录名。", "Select a non-root folder. Do not end folder names with spaces or periods."));
         return full;
     }
 
@@ -31,10 +33,10 @@ internal sealed class RepositoryActions(Action<string> log) : IProgress<string>
         Shared.EnsureSupportedVersion(repository);
         using var stream = File.OpenRead(Path.Combine(repository, "info.json"));
         var info = JsonSerializer.Deserialize<RepoInfo>(stream);
-        if (info?.PatchVersions == null) throw new InvalidDataException("缺少版本导入顺序。");
+        if (info?.PatchVersions == null) throw new InvalidDataException(Message("缺少版本导入顺序。", "Missing version import order."));
         foreach (var version in info.PatchVersions)
             if (string.IsNullOrWhiteSpace(version) || version.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                version.EndsWith('.') || version.EndsWith(' ')) throw new InvalidDataException("无效的版本标识。");
+                version.EndsWith('.') || version.EndsWith(' ')) throw new InvalidDataException(Message("无效的版本标识。", "Invalid version identifier."));
         return info;
     }
 
@@ -42,7 +44,7 @@ internal sealed class RepositoryActions(Action<string> log) : IProgress<string>
     {
         PackRepositoryMigration.EnsureSeparatePaths(game, repository);
         if (!File.Exists(Path.Combine(game, "League of Legends.exe")))
-            throw new FileNotFoundException("请选择包含 League of Legends.exe 的 Game 目录。");
+            throw new FileNotFoundException(Message("请选择包含 League of Legends.exe 的 Game 目录。", "Select the Game folder containing League of Legends.exe."));
         if (Directory.Exists(repository) && Directory.EnumerateFileSystemEntries(repository).Any())
             Shared.EnsureSupportedVersion(repository);
         new DefaultPatchBackupPipelineBuilder(game, repository).Build().Backup();
@@ -51,18 +53,18 @@ internal sealed class RepositoryActions(Action<string> log) : IProgress<string>
     private static void RequireNew(string source, string destination)
     {
         PackRepositoryMigration.EnsureSeparatePaths(source, destination);
-        if (Path.Exists(destination)) throw new IOException("为避免覆盖，请指定尚不存在的输出目录。");
+        if (Path.Exists(destination)) throw new IOException(Message("为避免覆盖，请指定尚不存在的输出目录。", "Choose a new destination that does not yet exist."));
     }
 
     public static void Extract(string repository, string version, int cacheGiB, string? output)
     {
-        if (!Open(repository).PatchVersions!.Contains(version)) throw new InvalidDataException("版本未登记，请重新读取仓库。");
+        if (!Open(repository).PatchVersions!.Contains(version)) throw new InvalidDataException(Message("版本未登记，请重新读取仓库。", "Version not found. Refresh the repository."));
         if (output != null) RequireNew(repository, output);
         var pipeline = new DefaultPatchExtractPipelineBuilder(repository, output ?? "", output == null,
             cacheGiB * 1024L * 1024 * 1024).Build();
         pipeline.Extract(version);
         if (output == null && !((ExtractedDataValidator)pipeline.ExtractedPatchDataProcessor).Identical)
-            throw new InvalidDataException("重建文件与原始清单不一致。");
+            throw new InvalidDataException(Message("重建文件与原始清单不一致。", "Reconstructed files differ from the original manifest."));
     }
 
     public void Verify(string repository, bool payload)
@@ -72,7 +74,7 @@ internal sealed class RepositoryActions(Action<string> log) : IProgress<string>
         var report = verifier.Verify(repository, this);
         foreach (var pair in report.Summary) log($"{pair.Key}: {pair.Value}");
         foreach (var issue in report.Issues) log($"{issue.Target}: {issue.Message}");
-        if (!report.Success) throw new InvalidDataException("仓库检查未通过。");
+        if (!report.Success) throw new InvalidDataException(Message("仓库检查未通过。", "The repository check failed."));
     }
 
     public void Maintain(Maintenance action, string source, string target, string? plan)

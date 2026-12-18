@@ -123,7 +123,8 @@ public sealed class PackFile : IDisposable
 /// <summary>Creates a new file only. Incomplete files have no valid footer; never overwrite.</summary>
 public sealed class PackFileWriter : IDisposable
 {
-    private readonly FileStream _stream;
+    private readonly FileStream _file;
+    private readonly Stream _stream;
     private readonly List<PackEntry> _entries = new();
     private readonly HashSet<string> _hashes = new(StringComparer.Ordinal);
     private readonly byte[] _buffer = new byte[1024 * 1024];
@@ -132,8 +133,10 @@ public sealed class PackFileWriter : IDisposable
 
     public PackFileWriter(string path)
     {
-        _stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024);
-        _stream.Write(PackFile.Header);
+        _file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024);
+        _stream = PerformanceStatistics.Current?.Track(_file, "pack.write", path) ?? _file;
+        try { _stream.Write(PackFile.Header); }
+        catch { _stream.Dispose(); throw; }
     }
 
     public void Add(string hash, long length, Stream input)
@@ -187,7 +190,8 @@ public sealed class PackFileWriter : IDisposable
         checksum.GetHashAndReset().CopyTo(footer[24..]);
         BinaryPrimitives.WriteInt64LittleEndian(footer[56..], 1);
         _stream.Write(footer);
-        _stream.Flush(true);
+        _stream.Flush();
+        _file.Flush(true);
         _completed = true;
     }
 

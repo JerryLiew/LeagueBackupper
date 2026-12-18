@@ -173,16 +173,15 @@ public class PackStorageTests
         Assert.IsTrue(PackRepositoryMigration.IsPack(destination));
         foreach (var pair in before) CollectionAssert.AreEqual(pair.Value, File.ReadAllBytes(pair.Key));
         string output = Path.Combine(_root, "output");
-        var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output, batchCacheBytes: 16,
-            enableExperimentalPack: true).Build();
+        var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output, batchCacheBytes: 16).Build();
         pipeline.Extract("test");
         CollectionAssert.AreEqual(new byte[] { 4, 5, 1, 2, 3, 4, 5 }, File.ReadAllBytes(Path.Combine(output, "folder", "test.bin")));
         Assert.ThrowsException<IOException>(() => PackRepositoryMigration.Migrate(source, destination));
-        Assert.ThrowsException<NotSupportedException>(() => new DefaultPatchBackupPipelineBuilder(output, destination).Build());
+        Assert.ThrowsException<NotSupportedException>(() => new DefaultPatchBackupPipelineBuilder(output, source).Build());
     }
 
     [TestMethod]
-    public void DefaultBuilderRejectsPackBeforeCreatingOutputAndExplicitFlagRejectsZip()
+    public void DefaultBuilderAcceptsPackAndRejectsZipBeforeCreatingOutput()
     {
         string source = CreateRepository(), destination = Path.Combine(_root, "destination");
         // Backend gating should run before reading manifests or creating output,
@@ -192,16 +191,11 @@ public class PackStorageTests
             "{\"Format\":\"LeagueBackupper.Pack\",\"Version\":1}");
         string output = Path.Combine(_root, "must-not-exist");
         Assert.ThrowsException<NotSupportedException>(() =>
-            new DefaultPatchExtractPipelineBuilder(destination, output).Build());
+            new DefaultPatchExtractPipelineBuilder(source, output).Build());
         Assert.ThrowsException<NotSupportedException>(() =>
-            new DefaultPatchExtractPipelineBuilder(destination, output, validateOnly: true).Build());
-        Assert.ThrowsException<InvalidOperationException>(() =>
-            new DefaultPatchExtractPipelineBuilder(source, output, enableExperimentalPack: true).Build());
+            new DefaultPatchExtractPipelineBuilder(source, output, validateOnly: true).Build());
         Assert.IsFalse(Directory.Exists(output));
-        var pipeline = new DefaultPatchExtractPipelineBuilder(source, output, batchCacheBytes: 16).Build();
-        pipeline.Extract("test");
-        CollectionAssert.AreEqual(new byte[] { 4, 5, 1, 2, 3, 4, 5 },
-            File.ReadAllBytes(Path.Combine(output, "folder", "test.bin")));
+        new DefaultPatchExtractPipelineBuilder(destination, output, batchCacheBytes: 16).Build();
     }
 
     [TestMethod]

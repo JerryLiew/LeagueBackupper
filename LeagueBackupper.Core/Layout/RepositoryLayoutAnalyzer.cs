@@ -62,12 +62,25 @@ public static class RepositoryLayoutAnalyzer
             inputs.Add(path, value);
         }
         Audit(infoPath);
-        var zipFiles = Directory.GetFiles(Path.Combine(repository, "data"), "*.zip").Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (zipFiles.Length == 0) throw new InvalidDataException("This analyzer expects a ZIP repository.");
-        for (int source = 0; source < zipFiles.Length; source++)
+        bool isPack = PackRepositoryMigration.IsPack(repository);
+        if (isPack) { PackRepository.RequirePack(repository); Audit(Path.Combine(repository, PackRepositoryMigration.MarkerName)); }
+        string pattern = isPack ? "*.lbp" : "*.zip";
+        var sourceFiles = Directory.GetFiles(Path.Combine(repository, "data"), pattern).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (sourceFiles.Length == 0) throw new InvalidDataException("No source data containers.");
+        for (int source = 0; source < sourceFiles.Length; source++)
         {
-            string path = zipFiles[source]; Audit(path);
-            progress?.Invoke($"Indexing ZIP {source + 1}/{zipFiles.Length}: {Path.GetFileName(path)}");
+            string path = sourceFiles[source]; Audit(path);
+            progress?.Invoke($"Indexing container {source + 1}/{sourceFiles.Length}: {Path.GetFileName(path)}");
+            if (isPack)
+            {
+                using var pack = new PackFile(path);
+                foreach (var entry in pack.Entries)
+                {
+                    if (!ids.TryAdd(entry.Hash, chunks.Count)) throw new InvalidDataException("Duplicate chunk hash.");
+                    chunks.Add(new Chunk(entry.Hash, entry.Length, source, entry.Offset));
+                }
+                continue;
+            }
             using var input = File.OpenRead(path);
             using var archive = new ZipArchive(input, ZipArchiveMode.Read);
             long offset = 16;
@@ -201,7 +214,7 @@ public static class RepositoryLayoutAnalyzer
             int pack = 0; long position = 16;
             using (var plan = new StreamWriter(Path.Combine(reports, name + ".tsv"), false, new UTF8Encoding(false)))
             {
-                plan.WriteLine("Hash\tLength\tContainer\tOffset\tSourceZip\tSourceOrdinalOffset");
+                plan.WriteLine("Hash\tLength\tContainer\tOffset\tSourceContainer\tSourceOffset");
                 foreach (int id in generators[algorithm].Order(profiles))
                 {
                     if (id < 0 || id >= count || !seen.Add(id)) throw new InvalidDataException("Layout generator returned invalid/duplicate chunk IDs.");
@@ -210,7 +223,7 @@ public static class RepositoryLayoutAnalyzer
                         throw new InvalidDataException("Chunk exceeds configured container size; increase ContainerGiB.");
                     if (position > 16 && chunk.Length > settings.ContainerGiB * 1024L * 1024 * 1024 - (position - 16)) { pack++; position = 16; }
                     containers[id] = pack; offsets[id] = position;
-                    plan.WriteLine($"{chunk.Hash}\t{chunk.Length}\t{pack}\t{position}\t{Path.GetFileName(zipFiles[chunk.Source])}\t{chunk.Offset}");
+                    plan.WriteLine($"{chunk.Hash}\t{chunk.Length}\t{pack}\t{position}\t{Path.GetFileName(sourceFiles[chunk.Source])}\t{chunk.Offset}");
                     position = checked(position + chunk.Length);
                 }
             }
@@ -228,7 +241,7 @@ public static class RepositoryLayoutAnalyzer
             after.Add(pair.Key, value);
         }
         if (!inputs.OrderBy(p => p.Key).SequenceEqual(after.OrderBy(p => p.Key)) ||
-            !zipFiles.SequenceEqual(Directory.GetFiles(Path.Combine(repository, "data"), "*.zip").Order(StringComparer.OrdinalIgnoreCase)))
+            !sourceFiles.SequenceEqual(Directory.GetFiles(Path.Combine(repository, "data"), pattern).Order(StringComparer.OrdinalIgnoreCase)))
             throw new IOException("Inputs changed while analyzing; discard these results.");
         var summary = new
         {
@@ -240,13 +253,13 @@ public static class RepositoryLayoutAnalyzer
             Notes = new[]
             {
                 "Metadata-only simulation, no payload read, physical disk offsets, HDD seeks, elapsed-time prediction or output correctness verification.",
-                "Historical ZIP entry ordinals are modeled as contiguous uncompressed payloads per ZIP; ZIP headers/compression/fragmentation excluded.",
+                isPack ? "Pack baseline uses exact container offsets, not physical disk locations." : "Historical ZIP entries are modeled as contiguous uncompressed payloads per ZIP; ZIP headers/compression/fragmentation excluded.",
                 $"Candidates are no-duplication raw layouts with {settings.ContainerGiB} GiB payload containers; larger chunks are rejected.",
                 "All versions have equal evaluation weight, ordered as info.json. Plans contain each repository chunk exactly once, including unreferenced chunks.",
                 $"Batch-affinity uses paired 64-bit membership fingerprints at {settings.AffinityBudgetGiB} GiB (collision possible), not exact graph partitioning or a claim of optimality.",
                 $"Merged ranges model {settings.MergeGapKiB} KiB single gaps, {settings.MergeGapBudgetKiB} KiB total gaps, {settings.ReadRangeMiB} MiB ranges; larger chunks count as one logical range, not one I/O.",
                 "Batch planning matches positive-length synchronous payload budget behavior; oversized chunks are modeled as dedicated streaming batches.",
-                "Repository data opened read-only; report and plans are outside input. Input ZIP lengths/timestamps and JSON SHA-256 rechecked, not payload hashes."
+                "Repository data opened read-only; report and plans are outside input. Container lengths/timestamps and JSON SHA-256 rechecked, not payload hashes."
             }
         };
         File.WriteAllText(Path.Combine(reports, "summary.json"), JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));

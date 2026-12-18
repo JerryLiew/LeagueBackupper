@@ -144,7 +144,7 @@ public sealed class PackRepositoryVerificationCheck : IRepositoryVerificationChe
 
         try
         {
-            PackRepositoryMigration.ValidateMarker(full);
+            PackRepository.RequirePack(full);
         }
         catch (Exception exception)
         {

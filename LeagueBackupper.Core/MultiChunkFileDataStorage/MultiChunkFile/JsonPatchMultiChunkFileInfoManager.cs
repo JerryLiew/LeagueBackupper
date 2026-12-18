@@ -7,9 +7,9 @@ public class JsonPatchMultiChunkFileInfoManager : PatchMultiChunkFileInfoManager
     private Dictionary<string, MultiChunkFileInfo> _patchFiles = new();
     private readonly string _rootFolder;
 
-    public JsonPatchMultiChunkFileInfoManager(string rootFolder)
+    public JsonPatchMultiChunkFileInfoManager(string rootFolder, bool createDirectory = true)
     {
-        if (!Directory.Exists(rootFolder))
+        if (createDirectory && !Directory.Exists(rootFolder))
         {
             Directory.CreateDirectory(rootFolder);
         }

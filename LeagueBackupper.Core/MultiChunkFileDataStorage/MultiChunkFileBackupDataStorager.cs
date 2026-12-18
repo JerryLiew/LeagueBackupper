@@ -9,7 +9,7 @@ using LeagueToolkit.Core.Wad;
 
 namespace LeagueBackupper.Core.MultiChunkFileDataStorage;
 
-public class DefaultPathDataStorager : PatchFileDataStorager
+public class DefaultPathDataStorager : PatchFileDataStorager, IDisposable
 {
     private const string DataFolder = "Data";
     private const string MultiDataBlockPatchFileInfoFolder = "PatchFiles";
@@ -21,6 +21,8 @@ public class DefaultPathDataStorager : PatchFileDataStorager
     private List<MultiChunkFileInfo> _fileInfos = null!;
     private PatchInfo _curPatchInfo = null!;
     private byte[] _chunkBuffer = Array.Empty<byte>();
+    private Pack.VersionStorageStatistics _storageStatistics = new();
+    public override Pack.RepositoryStorageStatistics? StorageStatistics => _chunkExistChecker.StorageStatistics;
 
     public DefaultPathDataStorager(
         ChunkDataStorager chunkDataStorager,
@@ -38,6 +40,8 @@ public class DefaultPathDataStorager : PatchFileDataStorager
     public override void Init(PatchInfo patchInfo)
     {
         _curPatchInfo = patchInfo;
+        _storageStatistics = new Pack.VersionStorageStatistics
+        { FileCount = patchInfo.PatchFiles.Count, OriginalBytes = patchInfo.PatchFiles.Sum(file => file.Length) };
         _chunkExistChecker.Init(patchInfo);
         _chunkDataStorager.Init(patchInfo.PatchVersion);
         _fileInfos = new();
@@ -75,9 +79,26 @@ public class DefaultPathDataStorager : PatchFileDataStorager
     {
         _chunkDataStorager.Flush();
         _patchMultiChunkFileInfoManager.Save(_curPatchInfo.PatchVersion, _fileInfos);
+        _chunkExistChecker.CompleteStatistics(_curPatchInfo, _storageStatistics);
+    }
+
+    public void Dispose()
+    {
+        (_chunkDataStorager as IDisposable)?.Dispose();
+        _md5.Dispose();
     }
 
     #region Private Method
+
+    private void RecordChunk(long length, bool exists)
+    {
+        _storageStatistics.ChunkReferences = checked(_storageStatistics.ChunkReferences + 1);
+        if (!exists)
+        {
+            _storageStatistics.NewChunkCount = checked(_storageStatistics.NewChunkCount + 1);
+            _storageStatistics.NewPayloadBytes = checked(_storageStatistics.NewPayloadBytes + length);
+        }
+    }
 
     class IEC : IEqualityComparer<(long, long)>
     {
@@ -239,6 +260,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
             using (PerformanceStatistics.Current?.Measure("backup.dedupLookup"))
                 exists = _chunkExistChecker.Check(hashStr);
             PerformanceStatistics.Current?.Chunk(kind, len, !exists);
+            RecordChunk(len, exists);
             if (!exists)
             {
                 using MemoryStream dbStream = new MemoryStream(data, 0, lenInt, writable: false);
@@ -265,6 +287,7 @@ public class DefaultPathDataStorager : PatchFileDataStorager
         using (PerformanceStatistics.Current?.Measure("backup.dedupLookup"))
             exists = _chunkExistChecker.Check(dataBlockInfo.Hash);
         PerformanceStatistics.Current?.Chunk("other", vf.Length, !exists);
+        RecordChunk(vf.Length, exists);
         if (!exists)
         {
             stream.Seek(0, SeekOrigin.Begin);

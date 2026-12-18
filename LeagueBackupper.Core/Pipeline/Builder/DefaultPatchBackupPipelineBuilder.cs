@@ -2,6 +2,7 @@
 using LeagueBackupper.Core.DataBlock;
 using LeagueBackupper.Core.MultiChunkFile;
 using LeagueBackupper.Core.MultiChunkFileDataStorage;
+using LeagueBackupper.Core.Pack;
 
 namespace LeagueBackupper.Core.Pipeline;
 
@@ -25,15 +26,15 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
 
     public override PatchBackupPipeline Build()
     {
-        if (LeagueBackupper.Core.Pack.PackRepositoryMigration.IsPack(_backupStorageFolder))
-            throw new NotSupportedException("Pack v1 repositories are read-only; backup append is not supported.");
+        PackRepositoryMigration.EnsureSeparatePaths(_gameClientFolder, _backupStorageFolder);
+        PackRepository.ValidateBackupTarget(_backupStorageFolder);
         ClientDataProvider clientDataProvider =
             new GameFolderClientDataProvider(_gameClientFolder, new DefaultClientFileFilter());
-        PatchManager patchManager = new JsonPatchManager(_patchInfoFolder);
-        ChunkDataStorager chunkDataStorager = new ZipChunkDataStorager(_patchDataFolder);
-        ChunkExistChecker chunkExistChecker = new ZippedDataBlockChecker().WithZipFilesFolder(_patchDataFolder);
+        PatchManager patchManager = new JsonPatchManager(_patchInfoFolder, createDirectory: false);
+        ChunkDataStorager chunkDataStorager = new PackChunkDataStorager(_patchDataFolder);
+        ChunkExistChecker chunkExistChecker = new PackChunkExistChecker(_backupStorageFolder);
         PatchMultiChunkFileInfoManager patchMultiChunkFileInfoManager =
-            new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder);
+            new JsonPatchMultiChunkFileInfoManager(_multiChunkFileInfoFolder, createDirectory: false);
         PatchFileDataStorager dataStorager = new DefaultPathDataStorager(
             chunkDataStorager,
             chunkExistChecker,
@@ -41,7 +42,8 @@ public class DefaultPatchBackupPipelineBuilder : PatchBackupPipelineBuilder
         PatchBackupPipeline pipeline = new PatchBackupPipeline(
             clientDataProvider,
             patchManager,
-            dataStorager);
+            dataStorager,
+            () => PackRepository.BeginBackup(_backupStorageFolder));
         return pipeline;
     }
 }

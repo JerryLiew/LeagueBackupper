@@ -71,7 +71,7 @@ public class RepositoryLayoutAnalyzerTests
             {
                 string output = Path.Combine(root, "extracted-" + version);
                 var pipeline = new DefaultPatchExtractPipelineBuilder(destination, output,
-                    batchCacheBytes: 16, enableExperimentalPack: true).Build();
+                    batchCacheBytes: 16).Build();
                 pipeline.Extract(version);
                 int[] order = version == "a" ? [1, 0, 1, 2] : [0, 1];
                 CollectionAssert.AreEqual(order.SelectMany(i => payloads[i]).ToArray(), File.ReadAllBytes(Path.Combine(output, "test")));
