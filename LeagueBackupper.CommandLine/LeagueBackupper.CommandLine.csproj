@@ -9,7 +9,7 @@
         <OutputType>Exe</OutputType>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
         <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-        <Ver>2.0.0</Ver>
+        <Ver>2.0.1</Ver>
         <FileVersion>$(Ver)</FileVersion>
 
         <!--        <VersionSuffix>1.0.0.$([System.DateTime]::UtcNow.ToString(mmff))</VersionSuffix>-->

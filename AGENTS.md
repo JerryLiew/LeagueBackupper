@@ -102,7 +102,7 @@ data/<版本>.lbp       当次首次写入的块，自含索引，块标识为�
 - **已分享的标签和发布包不可重指向或同名覆盖**。后续代码修复走 patch/new version；普通文档提交无需重发程序。
 - 未分享标签若需调整，也先确认授权。不要自动移动 `v1.4.0` 来“修复”历史偏差。
 - 推送/创建远程 Release 需明确授权，不能把本地包生成说成已对外发布。
-- 当前 `build.py` 支持正式版与 `--suffix rc.N` 候选版 CLI 打包。桌面版仍需单独 publish、验证及打包，见 `CONTRIBUTING.md`。
+- 当前 `build.py` 支持一键打包正式版与 `--suffix rc.N` 候选版的 CLI 与桌面版 UI（支持 `--target all|cli|ui`、`--flavor self-contained|framework-dependent|both`，默认输出 `self-contained` 至 `artifacts/releases/<版本>/<模式>/{packages,unpacked}/`），见 `CONTRIBUTING.md`。
 
 详细步骤、现有脚本限制及历史包/标签不一致注意事项见 `CONTRIBUTING.md`。
 

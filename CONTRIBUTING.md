@@ -93,7 +93,7 @@ git.exe -C 'F:\WorkSpace\C#\LeagueBackupper' diff --check
 4. 实际程序产品版本、标签、包名、manifest 必须能对应，不允许只把文件名改成 RC。
 5. 运行安全回归、实际包冒烟、格式/CLI 兼容检查，按影响决定是否需要真实数据性能验证。
 
-**工具范围：** `python build.py --suffix rc.1` 打包 CLI 候选版，产品版本和包名带后缀，数值 FileVersion 保持基础版本；不传后缀生成正式 CLI 包。两者明确指定 win-x64，包含双语说明和第三方声明。UI 仍需另行 publish、验证、打包。检查两个版本的 manifest、哈希、许可材料和产品版本，避免将开发模块打入发行包。
+**工具范围：** `python build.py` 默认一键打包 `win-x64` `self-contained` 版本的 CLI（默认单文件 `PublishSingleFile=true`，可用 `--no-cli-single-file` 关闭）与桌面版 UI；可通过 `--target all|cli|ui`、`--flavor self-contained|framework-dependent|both`、`--suffix rc.N`、`--output-dir <路径>` 组合控制。产品版本和包名带后缀，数值 FileVersion 保持基础版本。输出统一归档到 `artifacts/releases/<产品版本>/<模式>/packages/`（压缩包与 `.sha256`）与 `unpacked/`（解压目录），不包含仓库预览截图。检查两个版本的 manifest、哈希、许可材料和产品版本，避免将开发模块打入发行包。
 
 RC publish 示例（准备目标版本、提交代码、选用全新输出目录后）：
 
@@ -107,8 +107,8 @@ dotnet publish 'F:\WorkSpace\C#\LeagueBackupper\LeagueBackupper.CommandLine\Leag
 
 1. RC 验收后去掉先行后缀，收齐代码、说明、构建工具和测试，提交最终发布源代码。
 2. 从干净、确定的提交构建正式包；最终二进制版本变化也要跑冒烟测试，不直接把 RC ZIP 改名。
-3. 当前正式打包入口是 `python 'F:\WorkSpace\C#\LeagueBackupper\build.py'`：构建、安全回归、publish、实际产物冒烟、ZIP、manifest、SHA-256。
-4. 当前 build.py 按基础版本选择 RELEASE-NOTES-X.Y.Z.md，目标平台部分内容仍固定，发布下一版本前必须核查；遇到已有 artifacts 它拒绝覆盖，这是保护，不要直接删除别人发布包来绕过。Pack 冒烟包含新建备份、0/批量缓存还原、逐块校验、优化后追加第二版本及新旧版本完整校验。
+3. 当前正式打包入口是 `python 'F:\WorkSpace\C#\LeagueBackupper\build.py'`（支持 `--target`、`--flavor`、`--suffix`、`--output-dir`）：构建、安全回归、publish、CLI 实包冒烟 + UI 产物/版本/依赖校验、ZIP、manifest、SHA-256。
+4. 当前 build.py 按基础版本选择 RELEASE-NOTES-X.Y.Z.md，目标平台固定为 win-x64，发布下一版本前必须核查；遇到已有目标目录或压缩包时拒绝覆盖，这是保护，不要直接删除别人发布包来绕过。Pack 冒烟包含新建备份、0/批量缓存还原、逐块校验、优化后追加第二版本及新旧版本完整校验。
 5. 核对退出码、程序版本、包内容、SHA-256、manifest 的 Commit 与 WorkingTreeDirty=false。构建脚本不应被描述为保证逐字节可重复构建，ZIP 时间戳等未实现规范化。
 6. 给**构建的同一个提交**打 annotated 正式标签；如果标签已在构建前创建，也必须构建该精确提交，不用后来变动的 HEAD 冒充。
 7. 整合到 master 时若产生新合并提交，可在发布记录中分别记载包源提交与合并提交；标签必须明确指向实际发布源，不把未构建的合并结果当作已验收包。
