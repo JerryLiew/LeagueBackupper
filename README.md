@@ -1,120 +1,68 @@
+<p align="right">
+  <a href="README.en.md">English</a> · 简体中文
+</p>
+
 # LeagueBackupper
 
-**Windows 桌面版（开发中）**：[使用说明、仓库管理与设置](LeagueBackupper.UI/README.md)。
+以极小的磁盘占用，备份英雄联盟客户端的多个版本，并在需要时完整还原任意一个版本。它只保存各版本之间的差异块，相同的数据在所有版本间共享；备份的版本越多、更新越频繁，节省的空间越明显。
 
-Copyright © 2026 MajorPunk · JerryLiew. LeagueBackupper is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`), without warranty. Third-party components retain their respective licenses.
+由于采用差异备份，首次备份时仓库里还没有历史数据可复用，会退化为一次全量备份；从第二次开始，新版本命中此前已保存的数据块时，才会体现出空间节省。相邻两个版本差距越大，能命中的旧块就越少，当次需要新增保存的数据也就越多。因此在典型使用场景中，**备份越频繁、相邻版本越接近，每次需要增量保存的内容越少，整体越省空间**；反之，跳着备份或间隔很久再备份，单次新增的体积就会更大。
 
-## For developers and AI coding agents
+以我自己的仓库为例：**37 个客户端版本，原始占用约 1.1 TB，备份后仅占 77.1 GB，空间节省率高达 93%**——几乎只花原来十分之一的磁盘空间，就能把所有历史版本都留下来，随时一键还原。
 
-**Before working in this repository, read [AGENTS.md](AGENTS.md), then [CONTRIBUTING.md](CONTRIBUTING.md).** These documents define repository safety, compatibility, performance acceptance/rollback, testing, and RC/stable release rules. They are the persistent handoff instructions; do not rely on a previous chat session.
+![LeagueBackupper 主界面（简体中文）](screenshot-zh.png)
 
-## 2.0 release preparation (unreleased)
+Copyright © 2026 MajorPunk · JerryLiew，基于 [GPL-3.0-only](LICENSE) 授权，不提供任何担保。第三方组件保留各自许可。
 
-The 2.0 development branch uses repository format version `2.0.0.0`. `info.json` records `PatchVersions` in import order and `PatchDependencies` maps each version to the earlier versions whose data blocks it reuses. Ordinary commands reject 1.x; use the explicit `convert-repository` command to create a new fully verified 2.0 Pack repository, optionally reordered during conversion. See `REPOSITORY-CONVERSION.md`.
+## 工作原理
 
-**Pack is the official and only ordinary backup/extract/validate backend in 2.0.** Initial and incremental backups write only new chunks into new immutable Pack files. Layout analysis, materialization and optimization are official, explicit commands supporting Pack inputs and new Pack outputs; optimized repositories support further backup. ZIP implementations and tests remain in code for maintenance and explicit migration/comparison, but ordinary commands reject ZIP rather than silently converting it. See `RELEASE-NOTES-2.0.0.md`.
+LeagueBackupper 只保存各客户端版本之间的**差异**，而不是为每个版本重复保存每一份相同的文件。需要某个特定版本时，它会从已存储的数据中完整重建出原始客户端。
 
-The CLI options `--experimental-pack` and ZIP-only `--no-read-cache`, and the corresponding Core extraction Builder parameters, have been removed. `migrate-pack` changes containers only, not 1.x metadata: never edit info.json to bypass the version check.
+## 命令行工具的使用
 
-`verify-pack --path <file-or-directory>` checks Pack structure and index integrity by default. Add `--verify-payload` only when full per-chunk MD5 verification is required. `verify-repository --repository <repo>` runs extensible repository checks; its Pack check uses the same default.
-
-## 1.4.0 headline: dramatically faster ZIP extraction
-
-**Historical 1.4.0 results, not Pack performance claims.** In our same-version, 33.61 GiB client test, the ZIP restore path improved from **47m01s to 10m38s with an 8 GiB payload cache**: approximately **4.42× the throughput and 77% less elapsed time**. With the default 4 GiB cache, that test took 12m40s. These results concern the old ZIP path, retained in code, not 2.0 Pack/reordering performance.
-
-Batch prefetch is enabled by default. Add `--cache-gib 8` to your existing extract command if you have sufficient memory; total process memory exceeds the payload budget (about 9.66 GiB peak working set in that 8 GiB test). The source was a USB external disk and output an NVMe SSD; cache state/background load were not controlled, so results are workload-specific, not a speed guarantee. All 633 output files passed length and MD5 verification.
-
-See `RELEASE-NOTES-1.4.0.md` for historical details and limitations. The 2.0 default format is Pack; old release tags/packages are not changed.
-
-Build/package with Python 3.11+ and .NET 11 SDK: run `python build.py` from `F:\WorkSpace\C#\LeagueBackupper`. The default Windows x64 package requires .NET 11 Runtime. Local artifacts are written under `F:\WorkSpace\C#\LeagueBackupper\artifacts`; packaging never pushes or overwrites an existing package.
-
-A tool for backing up multiple versions of the League of Legends client with minimal disk footprint.
-
-## How it works
-
-LeagueBackupper stores only the **differences** between client versions, rather than duplicating every identical file for each version. When you need a specific version, it fully reconstructs the original client from the stored data.
-
-## Usage
-
-### Backup a game client
+### 备份游戏客户端
 
 ```bash
 LeagueBackupper.Commandline.exe backup -g <game_root_folder_path> -r <repo_path>
 ```
 
-- `<game_root_folder_path>`: The root folder of the game client you want to back up.
-- `<repo_path>`: The folder where your backup repository stores the backed-up data.
+- `<game_root_folder_path>`：要备份的游戏客户端根目录。
+- `<repo_path>`：存放备份数据的仓库目录。
 
-### Extract a game client from your repository
+### 从仓库还原游戏客户端
 
 ```bash
 LeagueBackupper.Commandline.exe extract -r <repo_path> -v <patch_version> -o <output>
 ```
 
-- `<repo_path>`: The folder where your backup repository is stored.
-- `<patch_version>`: The game version you want to extract.
-- `<output>`: The destination folder where the extracted client files will be placed (this becomes the root directory of the game).
+- `<repo_path>`：备份仓库目录。
+- `<patch_version>`：要还原的游戏版本号。
+- `<output>`：还原出的客户端文件将放到此目录（即游戏根目录）。
 
-### Validate a backed-up client
+### 校验已备份的客户端
 
 ```bash
 LeagueBackupper.Commandline.exe extract -r <repo_path> -v <patch_version> --validate-only
 ```
 
-Same as `extract`, but does not write any files — it only verifies that all backed-up client files are intact and correct.
+与 `extract` 相同，但不写出任何文件，只验证所有已备份的客户端文件是否完整、正确。
 
-### Storage savings and per-version statistics
+## 依赖库
 
-Successful Pack backups, conversions and 2.0 reorganization outputs persist small `StorageStatistics` summaries in `info.json`, including original sizes, Pack file sizes, new chunks/bytes, historical reuse and within-version reuse. No per-file records are added. `--no-stats` disables performance diagnostics, not these storage counters.
+- [LeagueToolkit](https://github.com/LeagueToolkit/LeagueToolkit) — 用于解析和编辑英雄联盟资源的库，此处用于解析游戏客户端中的 WAD 文件。
 
-For existing repositories, `repository-stats --repository <pack_repo> [--output <new_external_json>]` calculates a read-only report from indexes/manifests without reading payloads or modifying the repository. Storage ratio means Pack file bytes / total original bytes, excluding metadata/reports/filesystem allocation. See `STORAGE-STATISTICS.md` for exact definitions, costs and limitations.
+## 已知问题
 
-### Pack extraction memory budget
+- 还原启动时会读取全仓库索引；增量备份也会读取历史块清单用于校验与归属判断。耗时与内存随仓库规模增长。缓存预算不限制进程总内存。200–300 GiB、上百版本的大规模增长性能尚未验证。
 
-Normal backup and extraction use Pack storage. Extraction batches source reads with a configurable payload cache:
+## ⚠️ 注意
 
-```bash
-LeagueBackupper.Commandline.exe extract -r <repo_path> -v <patch_version> -o <output> --cache-gib 8
-```
+尽管本工具已在多个游戏版本上测试，Riot Games 仍可能在未来更新中引入变化，导致备份失败。
 
-`--cache-gib` defaults to 4; use 2, 4, 8, or another integer from 0 through 64. Zero disables batch prefetch. Metadata and runtime memory are additional to this payload budget. Performance statistics are enabled by default; see `PERFORMANCE-DIAGNOSTICS.md` for report details.
+**备份客户端后，请先不要删除原始文件。** 先运行 `extract --validate-only`（或手动测试还原出的客户端）确认无误后再移除原文件。
 
-### Official Pack storage and repository optimization
+> **⚠️ 兼容性警告**：本软件的仓库格式**不兼容 1.0 仓库**，无法直接读取旧仓库。命令行提供了 `convert-repository` 转换工具，可将 1.0 仓库转换为新格式。
 
-Convert an existing 1.x ZIP repository (source remains read-only):
+## 开发者与 AI 编码助手
 
-```text
-LeagueBackupper.CommandLine.exe convert-repository --source <1.x_repo> --destination <new_2.0_pack_repo>
-LeagueBackupper.CommandLine.exe convert-repository --source <1.x_repo> --destination <new_2.0_pack_repo> --optimize
-```
-
-Default: no reordering. `--optimize` analyzes first and writes reordered Pack directly from ZIP, without an intermediate Pack copy. Both modes fully validate every version before publishing the destination. Workspace defaults to `<destination>.conversion`; `--cache-gib` defaults to 4 (1–64), `--no-stats` disables optional reports only. Existing destination/workspace and ambiguous legacy imports are rejected; no automatic resume. Keep the original repository. See `REPOSITORY-CONVERSION.md`.
-
-`analyze-layout`, `materialize-layout`, and `optimize-repository` are official commands. They run **only when explicitly invoked**; ordinary backup/extract never trigger them. Pack and explicit legacy ZIP inputs are supported. Copy-only optimization creates a NEW Pack repository with full-version validation, configurable strategy selection and stage pauses/resume; see `REPOSITORY-OPTIMIZER.md`. Existing v1.4.0 tags/packages are unchanged.
-
-No experimental opt-in is needed for backup, extraction or validation:
-
-```bash
-LeagueBackupper.Commandline.exe extract -r <pack_repo_path> -v <patch_version> -o <output> --cache-gib 8
-LeagueBackupper.Commandline.exe optimize-repository --source <pack_repo_path> --destination <new_nonexistent_directory>
-```
-
-Initial backup requires a new/empty directory; subsequent backups append different client versions, sharing existing chunks and never overwriting old Packs. `migrate-pack` explicitly converts a ZIP repository with supported 2.0 metadata into a separate new Pack repository; it is not a 1.x upgrade tool. Keep the source repository and independent backups. See `PACK-FORMAT.md` for safety checks.
-
-
-
-## Libraries
-
-- [LeagueToolkit](https://github.com/LeagueToolkit/LeagueToolkit) — a library for parsing and editing League of Legends assets. Used here to parse WAD files in the game client.
-
-## Known Issues
-
-- Restore startup reads repository-wide indexes; incremental backup also reads historical chunk manifests for validation/ownership. Time and memory grow with repository size. Cache budgets do not cap total process memory. Large-scale 200–300 GiB growth performance has not been validated.
-- Backup is not transactionally committed; interruptions may leave incomplete files, unregistered complete Packs or metadata. Incomplete files are not indexed as Packs; existing outputs and unowned chunks cause append to fail rather than overwrite. Inspect recovery before retrying; do not blindly delete data. A repository file lock prevents ordinary concurrent backups to the same repository. Core Shared state is process-global: do not run different repository backups concurrently in a host process.
-- `verify-pack` / `verify-repository` default to structure/index/duplicate checks, not full version restorability. `--verify-payload` adds per-chunk MD5; use `extract --validate-only` for complete reconstructed-file MD5. Keep original clients and independent backups.
-
-## ⚠️ Note
-
-Although this tool has been tested across many game versions, Riot Games may introduce changes in future updates that could cause the backup process to fail.
-
-**After backing up your game client, do not delete the original files first.** Run `extract --validate-only` (or manually test the extracted client) before removing the original.
+**在本仓库工作前，请先阅读 [AGENTS.md](AGENTS.md)，再阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。** 这两份文档定义了仓库安全、兼容性、性能验收与回退、测试以及 RC/正式发布规则，是持续的交接说明，请勿依赖上一次对话的上下文。
