@@ -1,4 +1,18 @@
-# LeagueBackupper 2.0.0 — Pack 正式化（候选准备中）
+# LeagueBackupper 2.0.0 — Windows 桌面版与 Pack 增量备份
+
+## 下载与运行
+
+Windows x64，需要 **.NET 11 Runtime x64**。下载一个 ZIP，完整解压后运行，不要把两个包混在同一目录。
+
+- **桌面版（推荐）**：下载 `LeagueBackupper.UI-` 开头的包，启动 `LeagueBackupper.UI.exe`。支持简体中文和英语、多仓库切换、版本记录、任务进度及安全终止。默认启动时检查 GitHub 正式版，可在「关于与许可」关闭，不会自动安装。
+- **命令行版**：下载 `LeagueBackupper-` 开头的包，使用 `LeagueBackupper.CommandLine.exe --help` 查看命令。适用于脚本与批处理。
+- 对照同名 `.zip.sha256` 校验文件。PowerShell 示例：`Get-FileHash -Algorithm SHA256 .\LeagueBackupper.UI-2.0.0-win-x64-framework-dependent.zip`。
+
+**从 1.x 升级请先保留原仓库。** 在桌面版添加旧仓库，开启专家模式执行转换；或运行以下命令，目标必须是全新且不与源嵌套的目录：
+
+```powershell
+.\LeagueBackupper.CommandLine.exe convert-repository --source 'D:\LeagueBackup-v1' --destination 'E:\LeagueBackup-v2'
+```
 
 ## 核心变化
 
@@ -25,6 +39,6 @@
 - 备份不是完整事务。中断可能留下未登记 Pack/JSON；拒绝覆盖已有 Pack、同版本元数据及无法确定归属的块，需人工检查恢复。
 - 正式定位不等于已完成数百 GiB/上百版本容量或性能验收，不把 1.4.0 的 ZIP 测速当成 Pack 实测。
 
-## 发布状态
+## License
 
-这是 release/2.0.0 分支的候选准备说明，不表示已打 RC 标签、产出可交付包或对外发布。RC 必须在版本、实际产物和 manifest 对齐后，从确定提交构建并完成实际包冒烟。测试和验收结果以本次交接日志及后续 RC 记录为准。
+LeagueBackupper © 2026 MajorPunk · JerryLiew，GPL-3.0-only。见 `LICENSE` 和 `THIRD-PARTY-NOTICES.md`。

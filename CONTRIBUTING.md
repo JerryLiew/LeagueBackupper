@@ -93,7 +93,7 @@ git.exe -C 'F:\WorkSpace\C#\LeagueBackupper' diff --check
 4. 实际程序产品版本、标签、包名、manifest 必须能对应，不允许只把文件名改成 RC。
 5. 运行安全回归、实际包冒烟、格式/CLI 兼容检查，按影响决定是否需要真实数据性能验证。
 
-**现有工具限制：** 当前项目以 `Suffix` 属性拼接产品版本，例如基础 Ver=X.Y.Z 时，`-p:Suffix=rc.1` 产生 X.Y.Z-rc.1 的产品版本，数值 FileVersion 保持基础版本。可用于显式候选 publish，但 `build.py` 尚未提供 RC 参数，仍按基础版本命名产物、复制固定版本升级说明。不要用它原样生成 RC 包并声称候选流水线已经完善。
+**工具范围：** `python build.py --suffix rc.1` 打包 CLI 候选版，产品版本和包名带后缀，数值 FileVersion 保持基础版本；不传后缀生成正式 CLI 包。两者明确指定 win-x64，包含双语说明和第三方声明。UI 仍需另行 publish、验证、打包。检查两个版本的 manifest、哈希、许可材料和产品版本，避免将开发模块打入发行包。
 
 RC publish 示例（准备目标版本、提交代码、选用全新输出目录后）：
 

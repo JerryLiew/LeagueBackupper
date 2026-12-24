@@ -4,6 +4,10 @@
 
 # LeagueBackupper
 
+[Download](https://github.com/JerryLiew/LeagueBackupper/releases/latest) · [2.0 upgrade notes](RELEASE-NOTES-2.0.0.md)
+
+Windows x64 · Requires the .NET 11 Runtime. Choose the `LeagueBackupper.UI` archive for the desktop app or the CLI archive for scripting. Convert 1.x repositories to a new directory and keep the original.
+
 Back up multiple versions of the League of Legends client with minimal disk usage, and restore any version in full. It stores only the differing chunks between versions and shares identical data across all versions — the more versions you back up and the more often you update, the more space you save.
 
 Because this is differential backup, the first backup has no existing data to reuse and effectively becomes a full backup. Space is saved from the second backup onward, when a new version hits chunks already stored. The farther apart two versions are, the fewer old chunks can be reused, and the more new data that backup must add. In typical use, **backing up frequently — so adjacent versions stay close — means less incremental data each time and better overall savings**; skipping versions or waiting a long time between backups makes each new backup larger.

@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj" />
     <AvaloniaResource Include="LeagueBackupper.ico" />
+    <None Update="Licenses\*.txt" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />

@@ -173,7 +173,7 @@ def main():
     artifacts.mkdir(exist_ok=True)
     destination = artifacts / name
     archive_path = artifacts / (name + '.zip')
-    if destination.exists() or archive_path.exists():
+    if destination.exists() or archive_path.exists() or archive_path.with_suffix('.zip.sha256').exists():
         raise FileExistsError('Release output already exists; choose/archive previous artifacts explicitly. No overwrite performed.')
     run(['dotnet', 'build', ROOT / 'LeagueBackupper.sln', '-c', 'Release', '--nologo', '--tl:off'])
     run(['dotnet', 'test', ROOT / 'Test/Test.csproj', '-c', 'Release', '--no-build', '--no-restore',
@@ -185,13 +185,10 @@ def main():
                    '-p:PublishTrimmed=false', '-p:PublishSingleFile=false']
         if suffix:
             command.append('-p:Suffix=' + suffix)
-        if args.self_contained:
-            command.extend(['-r', 'win-x64', '--self-contained', 'true'])
-        else:
-            command.extend(['--self-contained', 'false'])
+        command.extend(['-r', 'win-x64', '--self-contained', str(args.self_contained).lower()])
         run(command)
         smoke(staging / 'LeagueBackupper.CommandLine.exe')
-        for document in ['README.md', f'RELEASE-NOTES-{version}.md', 'PERFORMANCE-DIAGNOSTICS.md', 'PACK-FORMAT.md', 'REPOSITORY-CONVERSION.md', 'STORAGE-STATISTICS.md', 'BACKUP-PERFORMANCE.md',
+        for document in ['README.md', 'README.en.md', 'screenshot-en.png', 'screenshot-zh.png', f'RELEASE-NOTES-{version}.md', 'PERFORMANCE-DIAGNOSTICS.md', 'PACK-FORMAT.md', 'REPOSITORY-CONVERSION.md', 'STORAGE-STATISTICS.md', 'BACKUP-PERFORMANCE.md',
                          'REPOSITORY-OPTIMIZER.md', 'LAYOUT-EXPERIMENT.md', 'optimize-settings.example.json']:
             shutil.copy2(ROOT / document, staging / document)
         commit = subprocess.check_output(['git.exe', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()

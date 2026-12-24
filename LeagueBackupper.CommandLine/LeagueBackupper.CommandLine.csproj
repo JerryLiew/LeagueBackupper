@@ -38,6 +38,14 @@
 
     <ItemGroup>
         <ProjectReference Include="..\LeagueBackupper.Core\LeagueBackupper.Core.csproj"/>
+        <None Include="..\LeagueBackupper.UI\Licenses\*.txt;..\licenses\Apache-2.0.txt" Link="licenses\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\commandlineparser\2.9.1\License.md" Link="licenses\CommandLineParser.md" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\communitytoolkit.highperformance\8.4.2\License.md" Link="licenses\CommunityToolkit.md" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\communitytoolkit.highperformance\8.4.2\ThirdPartyNotices.txt" Link="licenses\CommunityToolkit-notices.txt" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\microsoft.extensions.dependencymodel\8.0.2\LICENSE.TXT" Link="licenses\Microsoft.Extensions.txt" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\microsoft.extensions.dependencymodel\8.0.2\THIRD-PARTY-NOTICES.TXT" Link="licenses\Microsoft.Extensions-notices.txt" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\microsoft.extensions.configuration.binder\8.0.0\THIRD-PARTY-NOTICES.TXT" Link="licenses\Microsoft.Binder-notices.txt" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(NuGetPackageRoot)\system.io.hashing\10.0.12\THIRD-PARTY-NOTICES.TXT" Link="licenses\System.IO.Hashing-notices.txt" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
