@@ -27,7 +27,7 @@
 
     <ItemGroup>
       <Reference Include="LeagueToolkit">
-        <HintPath>..\LeagueToolkit.dll</HintPath>
+        <HintPath>..\LeagueBackupper.Core\LeagueToolkit.dll</HintPath>
       </Reference>
     </ItemGroup>
 
