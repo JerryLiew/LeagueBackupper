@@ -224,9 +224,11 @@ def write_zip_and_sha256(unpacked_dir, archive_path, package_name):
 
 
 def package_name_for(target, product_version, flavor, single_file):
-    prefix = 'LeagueBackupper' if target == 'cli' else 'LeagueBackupper.UI'
-    single_suffix = '-single-file' if single_file else ''
-    return f'{prefix}-{product_version}-win-x64-{flavor}{single_suffix}'
+    role = 'CLI' if target == 'cli' else 'UI'
+    base = f'LeagueBackupper-{product_version}-{role}'
+    if flavor == 'framework-dependent':
+        return f'{base}-framework-dependent'
+    return base
 
 
 def build_package(target, base_version, product_version, suffix, flavor, single_file, trimmed, output_root, commit, dirty):
