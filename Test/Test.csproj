@@ -21,6 +21,7 @@
         <!-- Exercise desktop boundary guards without pulling Win32/Avalonia into the Core tests. -->
         <Compile Include="..\LeagueBackupper.UI\RepositoryActions.cs" Link="UI\RepositoryActions.cs" />
         <Compile Include="..\LeagueBackupper.UI\PaidExtension.cs" Link="UI\PaidExtension.cs" />
+        <Compile Include="..\LeagueBackupper.UI\UpdateChecker.cs" Link="UI\UpdateChecker.cs" />
         <Compile Include="..\LeagueBackupper.UI\DesktopSettings.cs" Link="UI\DesktopSettings.cs" />
     </ItemGroup>
 

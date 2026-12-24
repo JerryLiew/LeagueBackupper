@@ -79,6 +79,10 @@ public partial class MainWindow
         ("LTarget", "全新的仓库或报告目录", "New repository or report directory"),
         ("LRunTool", "执行维护任务", "Run task"),
         ("LLicense", "可按 GPLv3 修改和再分发，不提供担保。点击许可名称查看全文。", "You may modify and redistribute under GPLv3. No warranty. Select a license to read it."),
+        ("LCheckUpdates", "检查更新", "Check for updates"),
+        ("LAutoUpdates", "每次启动时自动检查更新", "Automatically check for updates at startup"),
+        ("LViewUpdate", "查看更新 ↗", "View release ↗"),
+        ("LLater", "稍后", "Later"),
         ("LLicenseLink", "开源许可与致谢", "Licenses & credits"),
         ("LRun", "运行调用", "Run call"),
         ("LInput", "原始字节数 · original", "Original bytes · original"),
@@ -111,6 +115,7 @@ public partial class MainWindow
             T("1.x 转换为 2.0", "Convert 1.x to 2.0"), T("1.x 转换并优化", "Convert and optimize 1.x"), T("2.x ZIP 迁移到 Pack", "Migrate 2.x ZIP to Pack") };
         Tool.SelectedIndex = tool < 0 ? 1 : tool;
         _binding = false;
+        RenderUpdateStatus();
         UpdateTool();
         UpdateState();
         SortRows();

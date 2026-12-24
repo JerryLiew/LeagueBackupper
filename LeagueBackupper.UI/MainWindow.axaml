@@ -26,8 +26,15 @@
       </Grid>
     </Border>
     </ThemeVariantScope>
-    <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="28,24" RowSpacing="16">
-      <ScrollViewer x:Name="Scroll">
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="28,24">
+      <Border x:Name="UpdateBanner" IsVisible="False" Background="#D6F5EB" CornerRadius="10" Padding="14,8" Margin="0,0,12,14">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+          <TextBlock x:Name="UpdateMessage" Foreground="#005C57" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          <Button Grid.Column="1" Classes="primary" Content="{DynamicResource LViewUpdate}" Click="ViewUpdate"/>
+          <Button Grid.Column="2" Content="{DynamicResource LLater}" Click="DismissUpdate"/>
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Row="1" x:Name="Scroll">
         <StackPanel x:Name="Body" Spacing="16" Margin="0,0,12,4">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
             <TextBlock x:Name="Heading" FontSize="26" FontWeight="Bold"/>
@@ -185,7 +192,12 @@
               <TextBlock Classes="value" Text="LeagueBackupper"/>
               <SelectableTextBlock x:Name="Product" TextWrapping="Wrap"/>
               <Button Click="OpenLink" Cursor="Hand" Background="Transparent" Foreground="#006F68" Content="https://github.com/JerryLiew/LeagueBackupper ↗"/>
-              <Button x:Name="ViewLicenses" Classes="primary" Click="ShowLicenses" Content="{DynamicResource LLicenseLink}"/>
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <Button x:Name="CheckUpdates" Classes="primary" Content="{DynamicResource LCheckUpdates}" Click="CheckNow"/>
+                <CheckBox x:Name="AutoUpdates" Content="{DynamicResource LAutoUpdates}"/>
+              </StackPanel>
+              <TextBlock x:Name="UpdateStatus" Classes="note" IsVisible="False"/>
+              <Button x:Name="ViewLicenses" Click="ShowLicenses" Content="{DynamicResource LLicenseLink}"/>
             </StackPanel></Border>
           </StackPanel>
           <StackPanel x:Name="RustPage" IsVisible="False" Spacing="14">
@@ -241,7 +253,7 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
-      <Border Grid.Row="1" Classes="card" Padding="16,12" Margin="0,0,12,0">
+      <Border Grid.Row="2" Classes="card" Padding="16,12" Margin="0,16,12,0">
         <StackPanel Spacing="7">
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
             <TextBlock x:Name="Status" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>

@@ -25,14 +25,16 @@ public partial class MainWindow : Window
     public MainWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "LeagueBackupper", "settings.xml")) { }
 
-    internal MainWindow(string configFile)
+    internal MainWindow(string configFile) : this(configFile, UpdateChecker.Default) { }
+
+    internal MainWindow(string configFile, UpdateChecker updates)
     {
         _defaultConfig = _configFile = configFile;
         InitializeComponent();
         _actions = new RepositoryActions(Log);
         LeagueBackupper.Core.Core.SetLogger(Log, s => Log(T("警告 · ", "Warning · ") + s), s => Log(T("错误 · ", "Error · ") + s));
         var assembly = typeof(App).Assembly;
-        Product.Text = $"Windows  ·  {assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}" +
+        Product.Text = $"Windows  ·  {ProductVersion}" +
             $"\n{assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright}    /    JerryLiew";
         _pages.Add(Nav.Items[0]!, (Overview, "LHistory"));
         _pages.Add(Nav.Items[1]!, (BackupPage, "LBackup"));
@@ -43,7 +45,9 @@ public partial class MainWindow : Window
         _pages.Add(SettingsNav, (SettingsPage, "LSettings"));
         _pages.Add(ExpertNav, (ToolsPage, "LExpert"));
         _pages.Add(RustNav, (RustPage, "LRust"));
+        _updates = updates;
         InitializeSettings();
+        InitializeUpdates();
         if (PaidExtension.DebugEnabled) InitializeRust();
         else { Nav.Items.Remove(RustNav); Body.Children.Remove(RustPage); }
         Nav.SelectionChanged += (_, _) => Navigate();

@@ -8,6 +8,7 @@ namespace LeagueBackupper.UI;
 public sealed class DesktopSettings
 {
     public string Language { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-CN" : "en-US";
+    public bool CheckUpdatesOnStartup { get; set; } = true;
     public bool Expert { get; set; }
     public int CacheGiB { get; set; } = 4;
     public int Sort { get; set; }

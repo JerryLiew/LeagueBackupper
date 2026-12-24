@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Avalonia.Controls;
@@ -121,12 +120,7 @@ public partial class MainWindow
         if (SaveSettings()) Status.Text = T("设置已保存", "Settings saved");
     }
 
-    private void OpenLink(object? sender, RoutedEventArgs e)
-    {
-        const string url = "https://github.com/JerryLiew/LeagueBackupper";
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception error) { Status.Text = error.Message; Log(error.Message); Flush(); }
-    }
+    private void OpenLink(object? sender, RoutedEventArgs e) => OpenBrowser(UpdateChecker.Repository);
 
     private void Manage(object? sender, RoutedEventArgs e) => Nav.SelectedItem = ManageNav;
 
