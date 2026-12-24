@@ -160,12 +160,15 @@ def smoke(exe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-contained', action='store_true', help='Bundle the .NET runtime (requires runtime pack restore).')
+    parser.add_argument('--suffix', default='', help='Product version suffix for release candidates, e.g. rc.1 (produces 2.0.0-rc.1).')
     args = parser.parse_args()
     if sys.platform != 'win32':
         parser.error('This release smoke runner targets Windows x64.')
     version = ET.parse(PROJECT).findtext('./PropertyGroup/Ver')
+    suffix = args.suffix.lstrip('-')
+    product_version = version + ('-' + suffix if suffix else '')
     flavor = 'self-contained' if args.self_contained else 'framework-dependent'
-    name = f'LeagueBackupper-{version}-win-x64-{flavor}'
+    name = f'LeagueBackupper-{product_version}-win-x64-{flavor}'
     artifacts = ROOT / 'artifacts'
     artifacts.mkdir(exist_ok=True)
     destination = artifacts / name
@@ -180,6 +183,8 @@ def main():
         staging = Path(temporary)
         command = ['dotnet', 'publish', PROJECT, '-c', 'Release', '--nologo', '--tl:off', '-o', staging,
                    '-p:PublishTrimmed=false', '-p:PublishSingleFile=false']
+        if suffix:
+            command.append('-p:Suffix=' + suffix)
         if args.self_contained:
             command.extend(['-r', 'win-x64', '--self-contained', 'true'])
         else:
@@ -191,7 +196,7 @@ def main():
             shutil.copy2(ROOT / document, staging / document)
         commit = subprocess.check_output(['git.exe', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
         dirty = bool(subprocess.check_output(['git.exe', '-C', str(ROOT), 'status', '--porcelain'], text=True).strip())
-        metadata = {'Version': version, 'Runtime': 'net11.0', 'Platform': 'win-x64', 'SelfContained': args.self_contained,
+        metadata = {'Version': product_version, 'Runtime': 'net11.0', 'Platform': 'win-x64', 'SelfContained': args.self_contained,
                     'Commit': commit, 'WorkingTreeDirty': dirty, 'Validation': 'Release unit tests + published executable smoke passed',
                     'ScaleLimitations': 'No 200-300 GiB capacity/growth benchmark performed.'}
         (staging / 'release-manifest.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
